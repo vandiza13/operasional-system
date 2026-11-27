@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { getSession } from '@/lib/session';
+import { getVerifiedSession } from '@/lib/session';
 import { redirect } from 'next/navigation';
 import ReportFilter from './ReportFilter';
 import ExportButton from './ExportButton';
@@ -10,15 +10,10 @@ export const dynamic = 'force-dynamic';
 export default async function ReportPage(props: {
   searchParams: Promise<{ startDate?: string; endDate?: string; status?: string }>;
 }) {
-  const session = await getSession();
+  const session = await getVerifiedSession();
   if (!session || !session.userId) redirect('/login');
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { role: true }
-  });
-
-  if (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN')) {
+  if (session.userRole !== 'SUPER_ADMIN' && session.userRole !== 'ADMIN') {
     redirect('/');
   }
 

@@ -76,9 +76,10 @@ export default function AddUserForm({
               type={showPassword ? 'text' : 'password'}
               name="password"
               required
-              minLength={6}
+              minLength={8}
+              maxLength={128}
               disabled={loading}
-              placeholder="Minimal 6 karakter"
+              placeholder="Minimal 8 karakter"
               className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm outline-none transition-colors placeholder:text-faint disabled:opacity-50"
             />
             <button

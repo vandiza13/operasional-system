@@ -47,8 +47,8 @@ export default function ProfileForm({
         setLoadingPassword(false);
         return;
       }
-      if (newPwd.length < 6) {
-        toast.error('Password baru minimal 6 karakter.');
+      if (newPwd.length < 8) {
+        toast.error('Password baru minimal 8 karakter.');
         setLoadingPassword(false);
         return;
       }
@@ -193,7 +193,9 @@ export default function ProfileForm({
                 type={showNewPwd ? 'text' : 'password'}
                 name="newPassword"
                 required
-                placeholder="Minimal 6 karakter"
+                minLength={8}
+                maxLength={128}
+                placeholder="Minimal 8 karakter"
                 className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint"
               />
               <button type="button" onClick={() => setShowNewPwd((p) => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors">
@@ -209,6 +211,8 @@ export default function ProfileForm({
                 type={showConfirmPwd ? 'text' : 'password'}
                 name="confirmPassword"
                 required
+                minLength={8}
+                maxLength={128}
                 placeholder="Ketik ulang password baru"
                 className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint"
               />

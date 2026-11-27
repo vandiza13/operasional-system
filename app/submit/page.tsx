@@ -44,7 +44,7 @@ import ModalPortal from '@/app/components/ModalPortal';
 import ImageLightbox, { type LightboxImageItem } from '@/app/components/ImageLightbox';
 
 type Category = { id: string; name: string };
-type UserProfile = { name: string; nik: string | null; position: string | null; phone: string | null };
+type UserProfile = { id?: string; name: string; nik: string | null; position: string | null; phone: string | null };
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const DRAFT_STORAGE_KEY = 'ops_claim_draft_v1';
@@ -346,9 +346,15 @@ export default function SubmitPage() {
     const toastId = toast.loading('Mengunggah foto bukti...');
 
     try {
+      if (!profile.id) {
+        toast.error('Profil sesi belum termuat. Silakan muat ulang halaman.', { id: toastId });
+        setLoading(false);
+        return;
+      }
+
       const uploadToBlob = async (file: File, prefix: string) => {
         const safeName = `${prefix}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
-        const newBlob = await upload(safeName, file, {
+        const newBlob = await upload(`claims/${profile.id}/${safeName}`, file, {
           access: 'public',
           handleUploadUrl: '/api/upload',
         });
@@ -1006,6 +1012,7 @@ export default function SubmitPage() {
       {editingClaimId && (
         <EditClaimModal
           claimId={editingClaimId}
+          userId={profile.id}
           categories={categories}
           onClose={() => setEditingClaimId(null)}
           onSuccess={() => {
@@ -1030,7 +1037,7 @@ export default function SubmitPage() {
 // ============================================================================
 // MODAL EDIT BON OLEH TEKNISI (WARM FINTECH PAPER)
 // ============================================================================
-function EditClaimModal({ claimId, categories, onClose, onSuccess }: { claimId: string; categories: Category[]; onClose: () => void; onSuccess: () => void }) {
+function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { claimId: string; userId?: string; categories: Category[]; onClose: () => void; onSuccess: () => void }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -1137,8 +1144,9 @@ function EditClaimModal({ claimId, categories, onClose, onSuccess }: { claimId: 
 
     try {
       const uploadToBlob = async (file: File, prefix: string) => {
+        if (!userId) throw new Error('Sesi pengguna belum siap. Muat ulang halaman.');
         const safeName = `${prefix}-edit-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
-        const newBlob = await upload(safeName, file, { access: 'public', handleUploadUrl: '/api/upload' });
+        const newBlob = await upload(`claims/${userId}/${safeName}`, file, { access: 'public', handleUploadUrl: '/api/upload' });
         return newBlob.url;
       };
 

@@ -1,13 +1,19 @@
 import prisma from '@/lib/prisma';
+import { redirect } from 'next/navigation';
 import { createCategory, updateCategory, toggleCategoryStatus, deleteCategory } from '@/app/actions/categories';
 import { revalidatePath } from 'next/cache';
 import CategoriesTable from '@/app/components/CategoriesTable';
 import CreateCategoryForm from '@/app/components/CreateCategoryForm';
+import { getVerifiedSession } from '@/lib/session';
 import { Folder } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CategoriesPage() {
+  const session = await getVerifiedSession();
+  if (!session) redirect('/login');
+  if (session.userRole !== 'SUPER_ADMIN') redirect('/admin');
+
   const categories = await prisma.expenseCategory.findMany({
     orderBy: { createdAt: 'desc' }
   });

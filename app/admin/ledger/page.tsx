@@ -1,4 +1,4 @@
-import { getSession } from '@/lib/session';
+import { getVerifiedSession } from '@/lib/session';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
 
@@ -9,18 +9,12 @@ import { Wallet } from 'lucide-react';
 export const dynamic = 'force-dynamic';
 
 export default async function ManageLedgerPage() {
-  const session = await getSession();
+  const session = await getVerifiedSession();
   if (!session || !session.userId) {
     redirect('/login');
   }
-  const userId = session.userId;
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, role: true }
-  });
-
-  if (!user || user.role !== 'SUPER_ADMIN') {
+  if (session.userRole !== 'SUPER_ADMIN') {
     redirect('/admin');
   }
 

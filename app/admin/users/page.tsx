@@ -1,16 +1,22 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import bcrypt from 'bcryptjs';
 import UsersTable from '@/app/components/UsersTable';
 import AddUserForm from '@/app/components/AddUserForm';
 import { editUser, resetUserPassword, deleteUser, unlockUserAccount } from '@/app/actions/user';
 import { getVerifiedSession } from '@/lib/session';
+import { logSecurityEvent } from '@/lib/audit';
 import { ShieldCheck } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
 export default async function UsersManagementPage() {
-  const PROTECTED_EMAILS = process.env.PROTECTED_ADMIN_EMAILS?.split(',') || [];
+  const session = await getVerifiedSession();
+  if (!session) redirect('/login');
+  if (session.userRole !== 'SUPER_ADMIN') redirect('/admin');
+
+  const PROTECTED_EMAILS = (process.env.PROTECTED_ADMIN_EMAILS?.split(',') || []).map((e) => e.trim().toLowerCase());
 
   const users = await prisma.user.findMany({
     orderBy: [
@@ -27,27 +33,43 @@ export default async function UsersManagementPage() {
     }
 
     const name = (formData.get('name') as string)?.trim();
-    const email = (formData.get('email') as string)?.trim();
+    const email = (formData.get('email') as string)?.trim().toLowerCase();
     const password = formData.get('password') as string;
     const role = formData.get('role') as string;
 
     if (!name || !email || !password || !role) {
       return { success: false, message: 'Semua kolom wajib diisi!' };
     }
-    if (password.length < 6) {
-      return { success: false, message: 'Password minimal 6 karakter!' };
+    if (name.length > 120 || email.length > 254) {
+      return { success: false, message: 'Nama atau email melebihi batas panjang maksimal!' };
+    }
+    if (!['ADMIN', 'SUPER_ADMIN'].includes(role)) {
+      return { success: false, message: 'Role tidak valid!' };
+    }
+    if (password.length < 8 || password.length > 128) {
+      return { success: false, message: 'Password harus antara 8 hingga 128 karakter!' };
     }
 
     try {
-      const existing = await prisma.user.findUnique({ where: { email } });
+      const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
       if (existing) {
         return { success: false, message: `Email ${email} sudah terdaftar di sistem!` };
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
 
-      await prisma.user.create({
-        data: { name, email, password: hashedPassword, role: role as any }
+      const created = await prisma.user.create({
+        data: { name, email, password: hashedPassword, role: role as any },
+        select: { id: true },
+      });
+
+      await logSecurityEvent({
+        actorId: session.userId,
+        actorRole: session.userRole,
+        action: 'USER_CREATED',
+        targetType: 'User',
+        targetId: created.id,
+        details: { email, role },
       });
 
       revalidatePath('/admin/users');

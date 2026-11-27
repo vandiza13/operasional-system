@@ -1,66 +1,77 @@
 import prisma from '@/lib/prisma';
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { getSession } from '@/lib/session';
+import { getVerifiedSession } from '@/lib/session';
+import { isDangerousAdminRouteEnabled } from '@/lib/security';
 
+// Blokir GET untuk mencegah state-changing CSRF / browser prefetch
 export async function GET() {
+  return NextResponse.json(
+    { success: false, error: 'Method Not Allowed. Gunakan POST dengan otorisasi yang sah.' },
+    { status: 405, headers: { Allow: 'POST' } }
+  );
+}
+
+export async function POST() {
   try {
-    // AUTH CHECK: Hanya SUPER_ADMIN, atau izinkan jika database kosong (initial setup)
-    const session = await getSession();
-    const userId = session?.userId;
+    if (!isDangerousAdminRouteEnabled()) {
+      return NextResponse.json(
+        { success: false, error: 'Endpoint bootstrap Super Admin dinonaktifkan di environment produksi.' },
+        { status: 403 }
+      );
+    }
+
     const totalUsers = await prisma.user.count();
 
-    // Izinkan tanpa auth HANYA jika database kosong (initial setup)
     if (totalUsers > 0) {
-      if (!userId) {
+      const session = await getVerifiedSession();
+      if (!session) {
         return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
       }
-      const currentUser = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
-      if (!currentUser || currentUser.role !== 'SUPER_ADMIN') {
+      if (session.userRole !== 'SUPER_ADMIN') {
         return NextResponse.json({ success: false, error: 'Forbidden: Super Admin only' }, { status: 403 });
       }
     }
 
-    // Get credentials from environment variables - NEVER hardcode passwords
-    const superEmail = process.env.SUPER_ADMIN_EMAIL;
+    const superEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
     const superPassword = process.env.SUPER_ADMIN_PASSWORD;
 
-    // Validate environment variables are set
     if (!superEmail || !superPassword) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Super admin credentials not configured. Please set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD environment variables.'
+          error: 'Konfigurasi SUPER_ADMIN_EMAIL dan SUPER_ADMIN_PASSWORD belum lengkap.',
         },
         { status: 500 }
       );
     }
 
-    // Hash password using Bcrypt for secure database storage
     const hashedPassword = await bcrypt.hash(superPassword, 10);
 
-    // Gunakan UPSERT (Update or Insert)
     await prisma.user.upsert({
       where: { email: superEmail },
       update: {
         password: hashedPassword,
         role: 'SUPER_ADMIN',
-        name: 'Super Admin Vandiza'
+        name: 'Super Admin Vandiza',
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        isLocked: false,
       },
       create: {
         name: 'Super Admin Vandiza',
         email: superEmail,
         password: hashedPassword,
-        role: 'SUPER_ADMIN'
-      }
+        role: 'SUPER_ADMIN',
+      },
     });
 
     return NextResponse.json({
       success: true,
-      message: `Super Admin account (${superEmail}) has been successfully created/updated.`
+      message: 'Akun Super Admin berhasil dibuat/diperbarui.',
     });
-
   } catch (error) {
-    return NextResponse.json({ success: false, error: String(error) }, { status: 500 });
+    console.error('Super admin bootstrap error:', error);
+    return NextResponse.json({ success: false, error: 'Terjadi kesalahan internal.' }, { status: 500 });
   }
 }

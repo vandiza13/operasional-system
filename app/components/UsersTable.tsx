@@ -42,7 +42,9 @@ export default function UsersTable({
 }: {
   users: User[];
   editUserAction: (formData: FormData) => Promise<{ success: boolean; message?: string }>;
-  resetPasswordAction: (formData: FormData) => Promise<{ success: boolean; message?: string }>;
+  resetPasswordAction: (
+    formData: FormData
+  ) => Promise<{ success: boolean; message?: string; generatedPassword?: string }>;
   deleteUserAction: (formData: FormData) => Promise<{ success: boolean; message?: string }>;
   unlockUserAction: (formData: FormData) => Promise<{ success: boolean; message?: string }>;
   protectedEmails?: string[];
@@ -51,7 +53,7 @@ export default function UsersTable({
   const [loading, setLoading] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
-  const [resetConfirmTarget, setResetConfirmTarget] = useState<{ user: User; generatedPwd: string } | null>(null);
+  const [resetConfirmTarget, setResetConfirmTarget] = useState<User | null>(null);
   const [resetResultModal, setResetResultModal] = useState<{ userName: string; password: string } | null>(null);
   const [copiedPwd, setCopiedPwd] = useState(false);
 
@@ -83,26 +85,22 @@ export default function UsersTable({
     }
   };
 
-  const openResetPasswordConfirm = (u: User) => {
-    const randomPassword = Math.random().toString(36).slice(-6) + Math.random().toString(36).slice(-4).toUpperCase();
-    setResetConfirmTarget({ user: u, generatedPwd: randomPassword });
-  };
-
   const handleConfirmResetPassword = async () => {
     if (!resetConfirmTarget) return;
-    const { user, generatedPwd } = resetConfirmTarget;
+    const user = resetConfirmTarget;
 
     setLoading(`reset-${user.id}`);
     try {
       const formData = new FormData();
       formData.append('id', user.id);
-      formData.append('newPassword', generatedPwd);
       const result = await resetPasswordAction(formData);
       if (result.success) {
         setResetConfirmTarget(null);
         setCopiedPwd(false);
-        setResetResultModal({ userName: user.name, password: generatedPwd });
-        toast.success('Password berhasil direset & kunci akun dibuka.');
+        if (result.generatedPassword) {
+          setResetResultModal({ userName: user.name, password: result.generatedPassword });
+        }
+        toast.success(result.message || 'Password berhasil direset & kunci akun dibuka.');
       } else {
         toast.error(result.message || 'Gagal mereset password');
       }
@@ -191,7 +189,7 @@ export default function UsersTable({
     }
   };
 
-  const isProtectedUser = (email: string) => protectedEmails.includes(email);
+  const isProtectedUser = (email: string) => protectedEmails.includes(email.trim().toLowerCase());
 
   return (
     <div className="bg-surface rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden">
@@ -294,7 +292,7 @@ export default function UsersTable({
                         </button>
                         <button
                           type="button"
-                          onClick={() => openResetPasswordConfirm(u)}
+                          onClick={() => setResetConfirmTarget(u)}
                           disabled={loading !== null}
                           className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/80 border border-amber-200 dark:border-amber-800/70 transition-colors disabled:opacity-50 inline-flex items-center gap-1"
                         >
@@ -335,17 +333,14 @@ export default function UsersTable({
       <ConfirmModal
         open={Boolean(resetConfirmTarget)}
         title="Reset Password User?"
-        subtitle={resetConfirmTarget?.user.name}
+        subtitle={resetConfirmTarget?.name}
         variant="amber"
-        confirmText="Ya, Reset Password"
-        loading={Boolean(resetConfirmTarget && loading === `reset-${resetConfirmTarget.user.id}`)}
+        confirmText="Ya, Buat Password Baru"
+        loading={Boolean(resetConfirmTarget && loading === `reset-${resetConfirmTarget.id}`)}
         description={
           <p>
-            Password untuk <strong>{resetConfirmTarget?.user.name}</strong> akan direset menjadi{' '}
-            <code className="px-2 py-0.5 rounded bg-muted-surface text-ink font-mono text-xs border border-line">
-              {resetConfirmTarget?.generatedPwd}
-            </code>{' '}
-            dan kunci akun (jika ada) otomatis dibuka.
+            Sistem akan membuatkan <strong>password sementara acak (12 karakter)</strong> baru untuk{' '}
+            <strong>{resetConfirmTarget?.name}</strong> dan otomatis membuka kunci akun (jika terkunci).
           </p>
         }
         onConfirm={handleConfirmResetPassword}

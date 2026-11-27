@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import ImageLightbox, { type LightboxImageItem } from './ImageLightbox';
 import { formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
+import { isSafeHttpUrl } from '@/lib/security';
 
 interface Attachment {
   id: string;
@@ -183,7 +184,9 @@ export default function ApprovalTable({
       window.URL.revokeObjectURL(downloadUrl);
     } catch {
       toast.error('Gagal mengunduh file');
-      window.open(url, '_blank');
+      if (isSafeHttpUrl(url)) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
     }
   };
 

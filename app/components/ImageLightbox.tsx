@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ModalPortal from './ModalPortal';
+import { isSafeHttpUrl } from '@/lib/security';
 
 export interface LightboxImageItem {
   url: string;
@@ -77,7 +78,9 @@ export default function ImageLightbox({
       window.URL.revokeObjectURL(downloadUrl);
     } catch {
       toast.error('Gagal mengunduh gambar');
-      window.open(current.url, '_blank');
+      if (isSafeHttpUrl(current.url)) {
+        window.open(current.url, '_blank', 'noopener,noreferrer');
+      }
     }
   };
 

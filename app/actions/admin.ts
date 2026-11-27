@@ -7,42 +7,69 @@ import { revalidatePath } from 'next/cache';
 import bcrypt from 'bcryptjs';
 import { ExpenseStatus, TransactionType } from '@prisma/client';
 import { getVerifiedSession } from '@/lib/session';
+import { parsePositiveAmount } from '@/lib/security';
+import { generateSecureTempPassword } from '@/lib/password';
+import { logSecurityEvent } from '@/lib/audit';
 
 // ============================================================================
-// 1. FUNGSI PERSETUJUAN (VERIFIKASI SATU PER SATU)
+// 1. FUNGSI PERSETUJUAN (VERIFIKASI SATU PER SATU — ATOMIC PENDING STATE CHECK)
 // ============================================================================
 
 export async function approveReimbursement(formData: FormData) {
-  const id = formData.get('id') as string;
-  const newAmount = formData.get('amount') as string;
+  const id = (formData.get('id') as string)?.trim();
+  const newAmountRaw = formData.get('amount') as string | null;
+
+  if (!id) {
+    return { success: false, message: 'ID laporan tidak valid.' };
+  }
 
   try {
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const adminId = session.userId;
 
-    await prisma.expense.update({
-      where: { id },
-      data: {
-        status: 'APPROVED',
-        approvedAt: new Date(),
-        approvedById: adminId, // Di sini Foreign Key opsional (nullable), jadi lebih aman, tapi sebaiknya validasi juga.
-        amount: newAmount ? parseFloat(newAmount) : undefined,
+    let validatedAmount: number | undefined = undefined;
+    if (newAmountRaw !== null && newAmountRaw.trim() !== '') {
+      const parsed = parsePositiveAmount(newAmountRaw);
+      if (parsed === null) {
+        return { success: false, message: 'Nominal koreksi tidak valid (harus lebih dari Rp 0).' };
       }
+      validatedAmount = parsed;
+    }
+
+    // Atomic state transition: ONLY approve if currently PENDING (prevents re-approving PAID claims)
+    const updated = await prisma.expense.updateMany({
+      where: { id, status: ExpenseStatus.PENDING },
+      data: {
+        status: ExpenseStatus.APPROVED,
+        approvedAt: new Date(),
+        approvedById: session.userId,
+        ...(validatedAmount !== undefined ? { amount: validatedAmount } : {}),
+      },
     });
+
+    if (updated.count === 0) {
+      return { success: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+    }
+
     revalidatePath('/admin');
-    return { success: true, message: 'Expense approved successfully' };
+    revalidatePath('/admin/approval');
+    revalidatePath('/admin/queue');
+    return { success: true, message: 'Laporan berhasil disetujui.' };
   } catch (error) {
     console.error('Failed to approve:', error);
-    return { success: false, message: 'Failed to approve expense' };
+    return { success: false, message: 'Gagal menyetujui laporan.' };
   }
 }
 
 export async function rejectReimbursement(formData: FormData) {
-  const id = formData.get('id') as string;
-  const reason = formData.get('reason') as string;
+  const id = (formData.get('id') as string)?.trim();
+  const reason = ((formData.get('reason') as string) || '').trim().slice(0, 500);
+
+  if (!id) {
+    return { success: false, message: 'ID laporan tidak valid.' };
+  }
 
   try {
     const session = await getVerifiedSession();
@@ -50,166 +77,207 @@ export async function rejectReimbursement(formData: FormData) {
       return { success: false, message: 'Unauthorized access.' };
     }
 
-    const expense = await prisma.expense.findUnique({ where: { id } });
-    if (!expense) {
-      return { success: false, message: 'Expense not found' };
+    const rejected = await prisma.$transaction(async (tx) => {
+      const expense = await tx.expense.findUnique({
+        where: { id },
+        select: { id: true, status: true, description: true },
+      });
+
+      if (!expense || expense.status !== ExpenseStatus.PENDING) {
+        return false;
+      }
+
+      const currentDesc = expense.description || '';
+      const newDescription = reason
+        ? `${currentDesc}\n\nREJECTED: ${reason}`.trim()
+        : currentDesc;
+
+      const updated = await tx.expense.updateMany({
+        where: { id, status: ExpenseStatus.PENDING },
+        data: {
+          status: ExpenseStatus.REJECTED,
+          description: newDescription,
+        },
+      });
+
+      return updated.count === 1;
+    });
+
+    if (!rejected) {
+      return { success: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
     }
 
-    const currentDesc = expense.description || '';
-    const newDescription = reason
-      ? `${currentDesc}\n\nREJECTED: ${reason}`.trim()
-      : currentDesc;
-
-    await prisma.expense.update({
-      where: { id },
-      data: {
-        status: 'REJECTED',
-        description: newDescription
-      }
-    });
     revalidatePath('/admin');
-    return { success: true, message: 'Expense rejected successfully' };
+    revalidatePath('/admin/approval');
+    return { success: true, message: 'Laporan berhasil ditolak.' };
   } catch (error) {
     console.error('Failed to reject:', error);
-    return { success: false, message: 'Failed to reject expense' };
+    return { success: false, message: 'Gagal menolak laporan.' };
   }
 }
 
 // ============================================================================
-// 2. FUNGSI SALDO & PENCAIRAN (DENGAN VALIDASI DATABASE)
+// 2. FUNGSI SALDO & PENCAIRAN (DENGAN OTORISASI & LOCKING ATOMIK ANTI DOUBLE-PAYOUT)
 // ============================================================================
 
 export async function getCurrentBalance() {
   try {
+    const session = await getVerifiedSession();
+    if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
+      return 0;
+    }
+
     const lastLedger = await prisma.operationalLedger.findFirst({
-      orderBy: { createdAt: 'desc' }
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return lastLedger ? Number(lastLedger.balance) : 0;
   } catch (error) {
-    console.error("Failed to fetch balance:", error);
+    console.error('Failed to fetch balance:', error);
     return 0;
   }
 }
 
 export async function topUpLedger(formData: FormData) {
   const amountStr = formData.get('amount') as string;
-  const description = formData.get('description') as string;
+  const description = ((formData.get('description') as string) || '').trim().slice(0, 500);
 
   try {
-    const amount = parseFloat(amountStr);
-    if (!amount || amount <= 0) return { success: false, message: 'Nominal tidak valid!' };
+    const amount = parsePositiveAmount(amountStr);
+    if (amount === null) return { success: false, message: 'Nominal tidak valid!' };
 
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const adminId = session.userId;
 
-    // ðŸ”¥ VALIDASI: Pastikan Admin benar-benar ada di Database
-    const adminUser = await prisma.user.findUnique({ where: { id: adminId } });
-    if (!adminUser) {
-      return { success: false, message: 'Akun Admin tidak valid. Mohon logout dan login ulang.' };
-    }
-
-    await prisma.$transaction(async (tx) => {
-      // P0: Gunakan SELECT FOR UPDATE untuk mencegah Race Condition saat Top Up
-      const lastLedgers = await tx.$queryRaw<{balance: any}[]>`SELECT balance FROM OperationalLedger ORDER BY createdAt DESC LIMIT 1 FOR UPDATE`;
+    const createdLedger = await prisma.$transaction(async (tx) => {
+      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
+        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+      `;
       const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
       const newBalance = currentBalance + amount;
 
-      await tx.operationalLedger.create({
+      return tx.operationalLedger.create({
         data: {
           type: TransactionType.TOP_UP,
-          amount: amount,
+          amount,
           balance: newBalance,
           description: description || 'Top-Up Saldo Operasional',
-          createdBy: adminUser.id // Gunakan ID yang tervalidasi
-        }
+          createdBy: session.userId,
+        },
+        select: { id: true, balance: true },
       });
     });
 
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'LEDGER_TOP_UP',
+      targetType: 'OperationalLedger',
+      targetId: createdLedger.id,
+      details: { amount, newBalance: Number(createdLedger.balance) },
+    });
+
     revalidatePath('/admin');
+    revalidatePath('/admin/ledger');
+    revalidatePath('/admin/queue');
     return { success: true, message: `Saldo berhasil ditambah: Rp ${amount.toLocaleString('id-ID')}` };
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to Top-Up:', error);
     return { success: false, message: 'Gagal menambah saldo. Terjadi kesalahan sistem.' };
   }
 }
 
 export async function payoutTechnician(formData: FormData) {
-  const technicianId = formData.get('technicianId') as string;
+  const technicianId = (formData.get('technicianId') as string)?.trim();
   const expenseIdsStr = formData.get('expenseIds') as string;
-  const paymentReference = ((formData.get('paymentReference') as string | null) || '').trim() || null;
+  const paymentReference = ((formData.get('paymentReference') as string | null) || '').trim().slice(0, 120) || null;
+
+  if (!technicianId) {
+    return { success: false, message: 'ID teknisi tidak valid.' };
+  }
 
   try {
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const adminId = session.userId;
 
-    const adminUser = await prisma.user.findUnique({
-      where: { id: adminId },
-      select: { id: true } 
-    });
-
-    if (!adminUser) {
-      return { success: false, message: 'Akun Admin tidak valid/dihapus. Mohon logout dan login ulang.' };
-    }
-
-    // P1: Validasi tipe input strict
     let expenseIds: string[] = [];
     try {
-        if (expenseIdsStr) {
-            const parsed = JSON.parse(expenseIdsStr);
-            if (!Array.isArray(parsed)) throw new Error("Invalid type");
-            // Validasi tambahan agar elemen array hanya string
-            if (!parsed.every(id => typeof id === 'string')) throw new Error("Invalid array items");
-            expenseIds = parsed;
+      if (expenseIdsStr) {
+        const parsed = JSON.parse(expenseIdsStr);
+        if (!Array.isArray(parsed)) throw new Error('Invalid type');
+        if (!parsed.every((id) => typeof id === 'string' && id.trim().length > 0)) {
+          throw new Error('Invalid array items');
         }
-    } catch (e) {
-        return { success: false, message: 'Data pemilihan bon tidak valid.' };
+        expenseIds = Array.from(new Set(parsed.map((id) => id.trim())));
+      }
+    } catch {
+      return { success: false, message: 'Data pemilihan bon tidak valid.' };
     }
 
     if (expenseIds.length === 0) {
-        return { success: false, message: 'Minimal pilih 1 bon untuk dicairkan.' };
+      return { success: false, message: 'Minimal pilih 1 bon untuk dicairkan.' };
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      // a. Cari bon approved HANYA YANG DIPILIH SAJA (id in expenseIds)
+      // 1. Kunci baris saldo terbaru LEBIH DULU sebelum membaca bon agar seluruh pencairan terserialisasi
+      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
+        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+      `;
+      const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+
+      // 2. Ambil bon APPROVED setelah kunci aktif
       const approvedExpenses = await tx.expense.findMany({
-        where: { 
-            userId: technicianId, 
-            status: ExpenseStatus.APPROVED,
-            id: { in: expenseIds } // ðŸ”¥ Filter Ajaib
-        }
+        where: {
+          userId: technicianId,
+          status: ExpenseStatus.APPROVED,
+          id: { in: expenseIds },
+        },
+        select: { id: true, amount: true },
       });
 
       if (approvedExpenses.length === 0) {
-        throw new Error('Tidak ada bon valid yang siap dicairkan.');
+        throw new Error('CONFLICT: Tidak ada bon valid yang siap dicairkan.');
       }
 
-      // b. Hitung total dari bon yang dipilih
       const totalPayout = approvedExpenses.reduce((sum, exp) => sum + Number(exp.amount), 0);
-
-      // P0: Gunakan SELECT FOR UPDATE untuk mencegah Race Condition Pencairan
-      const lastLedgers = await tx.$queryRaw<{balance: any}[]>`SELECT balance FROM OperationalLedger ORDER BY createdAt DESC LIMIT 1 FOR UPDATE`;
-      const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
 
       if (currentBalance < totalPayout) {
         throw new Error(`Saldo Operasional tidak cukup! (Sisa: Rp ${currentBalance.toLocaleString('id-ID')})`);
       }
 
-      // d. Buat Batch Pencairan
+      // 3. Buat Batch Pencairan
       const payoutBatch = await tx.payoutBatch.create({
         data: {
-          technicianId: technicianId,
+          technicianId,
           totalAmount: totalPayout,
-          paidById: adminUser.id, 
-        }
+          paidById: session.userId,
+        },
       });
 
-      // e. Potong Buku Kas
+      // 4. Atomic claim update: wajib pastikan status masih APPROVED & jumlah baris cocok 100%
+      const validExpenseIds = approvedExpenses.map((e) => e.id);
+      const updatedExpenses = await tx.expense.updateMany({
+        where: {
+          id: { in: validExpenseIds },
+          userId: technicianId,
+          status: ExpenseStatus.APPROVED,
+        },
+        data: {
+          status: ExpenseStatus.PAID,
+          paidAt: new Date(),
+          payoutBatchId: payoutBatch.id,
+          ...(paymentReference ? { paymentReference } : {}),
+        },
+      });
+
+      if (updatedExpenses.count !== validExpenseIds.length) {
+        throw new Error('CONFLICT: Sebagian bon sudah dicairkan atau berubah status. Silakan muat ulang.');
+      }
+
+      // 5. Potong Buku Kas
       const newBalance = currentBalance - totalPayout;
       const refSuffix = paymentReference ? ` [Ref: ${paymentReference}]` : '';
       await tx.operationalLedger.create({
@@ -218,54 +286,70 @@ export async function payoutTechnician(formData: FormData) {
           amount: totalPayout,
           balance: newBalance,
           description: `Pencairan gabungan (${approvedExpenses.length} Bon) untuk Teknisi${refSuffix}`,
-          createdBy: adminUser.id, 
-          payoutBatchId: payoutBatch.id
-        }
-      });
-
-      // f. Update status Bon yang dicairkan saja
-      const validExpenseIds = approvedExpenses.map(e => e.id);
-      await tx.expense.updateMany({
-        where: { id: { in: validExpenseIds } },
-        data: {
-          status: ExpenseStatus.PAID,
-          paidAt: new Date(),
+          createdBy: session.userId,
           payoutBatchId: payoutBatch.id,
-          ...(paymentReference ? { paymentReference } : {})
-        }
+        },
       });
 
-      return { totalPayout, count: approvedExpenses.length };
+      return { payoutBatchId: payoutBatch.id, totalPayout, count: approvedExpenses.length, newBalance };
+    });
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'PAYOUT_DISBURSEMENT',
+      targetType: 'PayoutBatch',
+      targetId: result.payoutBatchId,
+      details: {
+        technicianId,
+        totalPayout: result.totalPayout,
+        expenseCount: result.count,
+        newBalance: result.newBalance,
+        paymentReference,
+      },
     });
 
     revalidatePath('/admin');
     revalidatePath('/admin/queue');
-    return { success: true, message: `Berhasil mencairkan Rp ${result.totalPayout.toLocaleString('id-ID')} (${result.count} Bon)` };
-
-  } catch (error: any) {
+    revalidatePath('/admin/ledger');
+    return {
+      success: true,
+      message: `Berhasil mencairkan Rp ${result.totalPayout.toLocaleString('id-ID')} (${result.count} Bon)`,
+    };
+  } catch (error) {
     console.error('Failed to Payout:', error);
-    // P2: Sanitasi error response
-    const errorMessage = error instanceof Error && error.message.includes('Saldo Operasional tidak cukup') 
-      ? error.message 
-      : 'Sistem gagal memproses pencairan. Terjadi kesalahan internal.';
-    return { success: false, message: errorMessage };
+    if (error instanceof Error) {
+      if (error.message.includes('Saldo Operasional tidak cukup')) {
+        return { success: false, message: error.message };
+      }
+      if (error.message.startsWith('CONFLICT:')) {
+        return { success: false, message: error.message.replace(/^CONFLICT:\s*/, '') };
+      }
+    }
+    return { success: false, message: 'Sistem gagal memproses pencairan. Terjadi kesalahan internal.' };
   }
 }
 
 // ============================================================================
-// 3. MANAJEMEN PENGGUNA (TETAP SAMA)
+// 3. MANAJEMEN TEKNISI (DIBATASI KETAT HANYA UNTUK TARGET ROLE === 'TECHNICIAN')
 // ============================================================================
 
 export async function createTechnician(formData: FormData) {
-  const name = formData.get('name') as string;
-  const email = formData.get('email') as string;
+  const name = (formData.get('name') as string)?.trim();
+  const email = (formData.get('email') as string)?.trim().toLowerCase();
   const password = formData.get('password') as string;
-  const nik = formData.get('nik') as string;
-  const phone = formData.get('phone') as string;
-  const position = formData.get('position') as string;
+  const nik = ((formData.get('nik') as string) || '').trim();
+  const phone = ((formData.get('phone') as string) || '').trim();
+  const position = ((formData.get('position') as string) || '').trim();
 
   if (!name || !email || !password) {
-    return { success: false, message: 'Name, email, and password are required' };
+    return { success: false, message: 'Nama, email, dan password wajib diisi.' };
+  }
+  if (name.length > 120 || email.length > 254 || nik.length > 32 || phone.length > 24 || position.length > 100) {
+    return { success: false, message: 'Panjang salah satu kolom melebihi batas maksimal yang diizinkan.' };
+  }
+  if (password.length < 8 || password.length > 128) {
+    return { success: false, message: 'Password harus antara 8 hingga 128 karakter.' };
   }
 
   try {
@@ -273,78 +357,124 @@ export async function createTechnician(formData: FormData) {
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const existingUser = await prisma.user.findUnique({ where: { email } });
-    if (existingUser) return { success: false, message: 'Email already registered in the system' };
+
+    const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existingUser) return { success: false, message: 'Email sudah terdaftar di sistem.' };
 
     if (nik) {
-      const existingNik = await prisma.user.findUnique({ where: { nik } });
-      if (existingNik) return { success: false, message: 'Employee NIK already registered' };
+      const existingNik = await prisma.user.findUnique({ where: { nik }, select: { id: true } });
+      if (existingNik) return { success: false, message: 'NIK karyawan sudah terdaftar.' };
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    await prisma.user.create({
+    const created = await prisma.user.create({
       data: {
-        name, email, password: hashedPassword, role: 'TECHNICIAN', nik: nik || null, phone: phone || null, position: position || null
-      }
+        name,
+        email,
+        password: hashedPassword,
+        role: 'TECHNICIAN',
+        nik: nik || null,
+        phone: phone || null,
+        position: position || null,
+      },
+      select: { id: true },
+    });
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'TECHNICIAN_CREATED',
+      targetType: 'User',
+      targetId: created.id,
+      details: { email },
     });
 
     revalidatePath('/admin/technicians');
-    return { success: true, message: `Technician ${name} account created successfully` };
+    return { success: true, message: `Akun teknisi ${name} berhasil didaftarkan.` };
   } catch (error) {
     console.error('Failed to create technician:', error);
-    return { success: false, message: 'System error while creating account' };
+    return { success: false, message: 'Terjadi kesalahan sistem saat membuat akun.' };
   }
 }
 
 export async function editTechnician(formData: FormData) {
-  const id = formData.get('id') as string;
-  const name = formData.get('name') as string;
-  const email = formData.get('email') as string;
-  const nik = formData.get('nik') as string;
-  const phone = formData.get('phone') as string;
-  const position = formData.get('position') as string;
+  const id = (formData.get('id') as string)?.trim();
+  const name = (formData.get('name') as string)?.trim();
+  const email = (formData.get('email') as string)?.trim().toLowerCase();
+  const nik = ((formData.get('nik') as string) || '').trim();
+  const phone = ((formData.get('phone') as string) || '').trim();
+  const position = ((formData.get('position') as string) || '').trim();
 
-  if (!id || !name || !email) return { success: false, message: 'Incomplete data' };
+  if (!id || !name || !email) return { success: false, message: 'Data tidak lengkap.' };
+  if (name.length > 120 || email.length > 254 || nik.length > 32 || phone.length > 24 || position.length > 100) {
+    return { success: false, message: 'Panjang salah satu kolom melebihi batas maksimal yang diizinkan.' };
+  }
 
   try {
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const existing = await prisma.user.findFirst({ where: { email: email, id: { not: id } } });
-    if (existing) return { success: false, message: 'Email already used by another user' };
+
+    // RBAC target verification: ONLY allow editing TECHNICIAN accounts via this action
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true } });
+    if (!target || target.role !== 'TECHNICIAN') {
+      return { success: false, message: 'Akses ditolak. Akun target bukan teknisi.' };
+    }
+
+    const existing = await prisma.user.findFirst({ where: { email, id: { not: id } }, select: { id: true } });
+    if (existing) return { success: false, message: 'Email sudah digunakan oleh pengguna lain.' };
 
     if (nik) {
-      const existingNik = await prisma.user.findFirst({ where: { nik: nik, id: { not: id } } });
-      if (existingNik) return { success: false, message: 'NIK already registered by another user' };
+      const existingNik = await prisma.user.findFirst({ where: { nik, id: { not: id } }, select: { id: true } });
+      if (existingNik) return { success: false, message: 'NIK sudah digunakan oleh pengguna lain.' };
     }
 
     await prisma.user.update({
       where: { id },
-      data: { name, email, nik: nik || null, phone: phone || null, position: position || null }
+      data: { name, email, nik: nik || null, phone: phone || null, position: position || null },
+    });
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'TECHNICIAN_UPDATED',
+      targetType: 'User',
+      targetId: id,
+      details: { email },
     });
 
     revalidatePath('/admin/technicians');
-    return { success: true, message: 'Technician data updated successfully' };
+    return { success: true, message: 'Data teknisi berhasil diperbarui.' };
   } catch (error) {
     console.error('Error updating technician:', error);
-    return { success: false, message: 'Failed to update technician' };
+    return { success: false, message: 'Gagal memperbarui data teknisi.' };
   }
 }
 
 export async function resetTechnicianPassword(formData: FormData) {
-  const id = formData.get('id') as string;
-  const newPassword = formData.get('newPassword') as string;
+  const id = (formData.get('id') as string)?.trim();
 
-  if (!id || !newPassword || newPassword.length < 6) return { success: false, message: 'New password must be at least 6 characters' };
+  if (!id) {
+    return { success: false, message: 'ID teknisi tidak valid.' };
+  }
 
   try {
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    // RBAC target verification: prevent ADMIN from resetting ADMIN/SUPER_ADMIN passwords
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true } });
+    if (!target || target.role !== 'TECHNICIAN') {
+      return { success: false, message: 'Akses ditolak. Hanya akun teknisi yang dapat direset di menu ini.' };
+    }
+
+    // Always generate a cryptographically strong temporary password server-side (never trust client value)
+    const generatedPassword = generateSecureTempPassword(12);
+    const hashedPassword = await bcrypt.hash(generatedPassword, 10);
     await prisma.user.update({
       where: { id },
       data: {
@@ -352,20 +482,32 @@ export async function resetTechnicianPassword(formData: FormData) {
         failedLoginAttempts: 0,
         lockUntil: null,
         isLocked: false,
-      }
+      },
+    });
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'TECHNICIAN_PASSWORD_RESET',
+      targetType: 'User',
+      targetId: id,
     });
 
     revalidatePath('/admin/technicians');
     revalidatePath('/admin/users');
-    return { success: true, message: 'Password teknisi berhasil direset dan kunci akun dibuka.' };
+    return {
+      success: true,
+      generatedPassword,
+      message: 'Password teknisi berhasil direset dan kunci akun dibuka.',
+    };
   } catch (error) {
     console.error('Error resetting technician password:', error);
-    return { success: false, message: 'Failed to reset technician password' };
+    return { success: false, message: 'Gagal mereset password teknisi.' };
   }
 }
 
 export async function unlockTechnicianAccount(formData: FormData) {
-  const id = formData.get('id') as string;
+  const id = (formData.get('id') as string)?.trim();
   if (!id) return { success: false, message: 'ID teknisi tidak valid.' };
 
   try {
@@ -374,13 +516,26 @@ export async function unlockTechnicianAccount(formData: FormData) {
       return { success: false, message: 'Unauthorized access.' };
     }
 
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true } });
+    if (!target || target.role !== 'TECHNICIAN') {
+      return { success: false, message: 'Akses ditolak. Akun target bukan teknisi.' };
+    }
+
     await prisma.user.update({
       where: { id },
       data: {
         failedLoginAttempts: 0,
         lockUntil: null,
         isLocked: false,
-      }
+      },
+    });
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'TECHNICIAN_UNLOCKED',
+      targetType: 'User',
+      targetId: id,
     });
 
     revalidatePath('/admin/technicians');

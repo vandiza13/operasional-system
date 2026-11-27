@@ -2,123 +2,148 @@
 
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
-import { put, del } from '@vercel/blob'; // [BARU] Import del untuk menghapus sampah file
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { del } from '@vercel/blob';
 import { getVerifiedSession } from '@/lib/session';
-import { AttachmentType } from '@prisma/client';
+import { AttachmentType, ExpenseStatus } from '@prisma/client';
+import { isValidBlobUrl, parsePositiveAmount } from '@/lib/security';
+import { checkActionRateLimit } from '@/lib/rate-limit';
 
-// Fungsi bantuan untuk mengunggah file
-async function uploadFile(file: File | null, folderName: string): Promise<string | null> {
-  if (!file || file.size === 0) return null;
+/**
+ * Hapus blob lama secara aman: pastikan URL valid Vercel Blob & tidak direferensikan attachment lain.
+ */
+async function safeDeleteOldBlobs(urls: string[]) {
+  const validUrls = Array.from(new Set(urls.filter((u) => isValidBlobUrl(u))));
+  if (validUrls.length === 0) return;
 
-  const fileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`; // Bersihkan nama file
-  const isVercelEnvironment = process.env.VERCEL === '1' || process.cwd().includes('/var/task');
-  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+  const stillReferenced = await prisma.expenseAttachment.findMany({
+    where: { fileUrl: { in: validUrls } },
+    select: { fileUrl: true },
+  });
+  const refSet = new Set(stillReferenced.map((r) => r.fileUrl));
+  const orphaned = validUrls.filter((u) => !refSet.has(u));
 
-  // 1. Prioritas: Gunakan Vercel Blob
-  if (blobToken) {
-    try {
-      const blob = await put(`${folderName}/${fileName}`, file, { access: 'public', addRandomSuffix: true });
-      return blob.url;
-    } catch (error) {
-      throw new Error(`Vercel Blob upload failed: ${String(error)}`);
-    }
-  }
+  if (orphaned.length === 0) return;
 
-  // 2. Jika di Vercel tapi tidak ada token
-  if (isVercelEnvironment) {
-    throw new Error(`âš ï¸ File upload requires BLOB_READ_WRITE_TOKEN in Vercel environment.`);
-  }
-
-  // 3. Fallback: Local storage
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const filePath = join(process.cwd(), 'public', folderName, fileName);
   try {
-    await writeFile(filePath, buffer);
-    return `/${folderName}/${fileName}`;
-  } catch (err: any) {
-    const fs = await import('fs');
-    const folderPath = join(process.cwd(), 'public', folderName);
-    try {
-      if (!fs.existsSync(folderPath)) fs.mkdirSync(folderPath, { recursive: true });
-      await writeFile(filePath, buffer);
-      return `/${folderName}/${fileName}`;
-    } catch (error) {
-      throw new Error(`Failed to save file locally: ${String(error)}`);
-    }
+    await del(orphaned);
+  } catch (blobErr) {
+    console.error('Gagal menghapus file lama dari Vercel Blob:', blobErr);
   }
 }
 
 // ============================================================================
-// UPDATE: submitReimbursement (Hanya Menerima URL, Bukan File)
+// SUBMIT REIMBURSEMENT (Strict URL + Namespace + Amount + Rate Limit Validation)
 // ============================================================================
 export async function submitReimbursement(formData: FormData) {
   try {
-    // 1. AMBIL & VALIDASI DATA TEKS
-    const amount = formData.get('amount') as string;
-    const description = formData.get('description') as string;
-    const categoryId = formData.get('categoryId') as string;
-    const expenseDate = formData.get('expenseDate') as string;
-
-    const kmBeforeStr = formData.get('kmBefore') as string;
-    const kmAfterStr = formData.get('kmAfter') as string;
-    const kmBefore = kmBeforeStr ? parseInt(kmBeforeStr, 10) : null;
-    const kmAfter = kmAfterStr ? parseInt(kmAfterStr, 10) : null;
-    const vehiclePlate = formData.get('vehiclePlate') as string | null;
-
-    if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) return { success: false, message: 'Nominal tidak valid!' };
-    if (!expenseDate || isNaN(Date.parse(expenseDate))) return { success: false, message: 'Tanggal pengeluaran tidak valid!' };
-    if (!categoryId) return { success: false, message: 'Kategori wajib dipilih!' };
-
-    // 2. CEK SESI USER
+    // 1. CEK SESI TERVERIFIKASI DB & RATE LIMIT
     const session = await getVerifiedSession();
-    if (!session || !session.userId) return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    if (!session || !session.userId) {
+      return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    }
     const userId = session.userId;
 
-    // 3. AMBIL URL GAMBAR (Hasil dari Direct Client Upload)
-    // [SOP: SINKRONISASI DATA] Kita ubah ekspektasi dari 'receipt' menjadi 'receiptUrl'
-    const receiptUrl = formData.get('receiptUrl') as string;
-    const evidence1Url = formData.get('evidence1Url') as string;
-    const evidence2Url = formData.get('evidence2Url') as string;
-    const evidence3Url = formData.get('evidence3Url') as string | null;
+    const rl = await checkActionRateLimit(`submit:${userId}`, 15);
+    if (!rl.success) {
+      return { success: false, message: 'Terlalu banyak pengiriman dalam 1 menit. Tunggu sebentar.' };
+    }
+
+    // 2. AMBIL & VALIDASI DATA TEKS & NUMERIK
+    const amountRaw = formData.get('amount') as string;
+    const description = ((formData.get('description') as string) || '').trim().slice(0, 1000);
+    const categoryId = (formData.get('categoryId') as string)?.trim();
+    const expenseDate = (formData.get('expenseDate') as string)?.trim();
+
+    const kmBeforeStr = (formData.get('kmBefore') as string)?.trim();
+    const kmAfterStr = (formData.get('kmAfter') as string)?.trim();
+    const kmBefore = kmBeforeStr ? parseInt(kmBeforeStr, 10) : null;
+    const kmAfter = kmAfterStr ? parseInt(kmAfterStr, 10) : null;
+    const vehiclePlateRaw = (formData.get('vehiclePlate') as string | null) || '';
+    const vehiclePlate = vehiclePlateRaw.trim().slice(0, 20).toUpperCase() || null;
+
+    const amount = parsePositiveAmount(amountRaw);
+    if (amount === null) return { success: false, message: 'Nominal tidak valid!' };
+    const parsedExpenseDate = expenseDate ? new Date(expenseDate) : null;
+    if (
+      !parsedExpenseDate ||
+      Number.isNaN(parsedExpenseDate.getTime()) ||
+      parsedExpenseDate.getFullYear() < 2000 ||
+      parsedExpenseDate.getFullYear() > 2100
+    ) {
+      return { success: false, message: 'Tanggal pengeluaran tidak valid!' };
+    }
+    if (!categoryId) return { success: false, message: 'Kategori wajib dipilih!' };
+
+    if (kmBefore !== null && (!Number.isFinite(kmBefore) || kmBefore < 0)) {
+      return { success: false, message: 'KM Sebelum tidak valid!' };
+    }
+    if (kmAfter !== null && (!Number.isFinite(kmAfter) || kmAfter < 0)) {
+      return { success: false, message: 'KM Sesudah tidak valid!' };
+    }
+    if (kmBefore !== null && kmAfter !== null && kmAfter < kmBefore) {
+      return { success: false, message: 'KM Sesudah tidak boleh lebih kecil dari KM Sebelum!' };
+    }
+
+    // Pastikan kategori aktif & eksis
+    const category = await prisma.expenseCategory.findFirst({
+      where: { id: categoryId, isActive: true },
+      select: { id: true },
+    });
+    if (!category) {
+      return { success: false, message: 'Kategori tidak ditemukan atau sudah dinonaktifkan.' };
+    }
+
+    // 3. VALIDASI KETAT URL GAMBAR (Wajib HTTPS Vercel Blob milik namespace user ini)
+    const receiptUrl = (formData.get('receiptUrl') as string)?.trim();
+    const evidence1Url = (formData.get('evidence1Url') as string)?.trim();
+    const evidence2Url = (formData.get('evidence2Url') as string)?.trim();
+    const evidence3Url = ((formData.get('evidence3Url') as string | null) || '').trim() || null;
 
     if (!receiptUrl || !evidence1Url || !evidence2Url) {
       return { success: false, message: 'URL Foto wajib (Struk & 2 Bukti) tidak ditemukan!' };
     }
 
-    // 4. INSERT KE DATABASE (Sangat Cepat & Ringan)
-    const attachmentsToCreate = [
-      { type: 'RECEIPT', fileUrl: receiptUrl },
-      { type: 'EVIDENCE_1', fileUrl: evidence1Url },
-      { type: 'EVIDENCE_2', fileUrl: evidence2Url },
+    if (
+      !isValidBlobUrl(receiptUrl, userId) ||
+      !isValidBlobUrl(evidence1Url, userId) ||
+      !isValidBlobUrl(evidence2Url, userId) ||
+      (evidence3Url && !isValidBlobUrl(evidence3Url, userId))
+    ) {
+      return { success: false, message: 'URL lampiran foto tidak sah. Harap unggah ulang melalui formulir.' };
+    }
+
+    // 4. INSERT KE DATABASE
+    const attachmentsToCreate: { type: AttachmentType; fileUrl: string }[] = [
+      { type: AttachmentType.RECEIPT, fileUrl: receiptUrl },
+      { type: AttachmentType.EVIDENCE_1, fileUrl: evidence1Url },
+      { type: AttachmentType.EVIDENCE_2, fileUrl: evidence2Url },
     ];
 
     if (evidence3Url) {
-      attachmentsToCreate.push({ type: 'EVIDENCE_3', fileUrl: evidence3Url });
+      attachmentsToCreate.push({ type: AttachmentType.EVIDENCE_3, fileUrl: evidence3Url });
     }
 
     await prisma.expense.create({
       data: {
-        userId: userId,
-        categoryId: categoryId,
-        amount: parseFloat(amount),
-        description: description,
-        vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
-        kmBefore: kmBefore,
-        kmAfter: kmAfter,
-        expenseDate: new Date(expenseDate),
-        status: 'PENDING',
+        userId,
+        categoryId: category.id,
+        amount,
+        description,
+        vehiclePlate,
+        kmBefore,
+        kmAfter,
+        expenseDate: parsedExpenseDate,
+        status: ExpenseStatus.PENDING,
         attachments: {
-          create: attachmentsToCreate as any
-        }
-      }
+          create: attachmentsToCreate,
+        },
+      },
     });
 
     revalidatePath('/submit');
     revalidatePath('/admin');
+    revalidatePath('/admin/approval');
     return { success: true, message: 'Laporan dan bukti berhasil masuk antrian!' };
-
   } catch (error) {
     console.error('Submit Error:', error);
     return { success: false, message: 'Terjadi kesalahan sistem internal.' };
@@ -126,7 +151,7 @@ export async function submitReimbursement(formData: FormData) {
 }
 
 // ============================================================================
-// FUNGSI BARU: AMBIL DATA SPESIFIK UNTUK DI-EDIT OLEH TEKNISI
+// AMBIL DATA SPESIFIK UNTUK DI-EDIT OLEH TEKNISI (OWNER + PENDING ONLY)
 // ============================================================================
 export async function getClaimForEdit(expenseId: string) {
   try {
@@ -134,23 +159,24 @@ export async function getClaimForEdit(expenseId: string) {
     if (!session || !session.userId) return { success: false, message: 'Sesi habis.' };
     const userId = session.userId;
 
-    const expense = await prisma.expense.findUnique({
-      where: { id: expenseId, userId: userId },
-      include: { attachments: true }
+    const expense = await prisma.expense.findFirst({
+      where: { id: expenseId, userId },
+      include: { attachments: true },
     });
 
     if (!expense) return { success: false, message: 'Data tidak ditemukan.' };
 
-    if (expense.status !== 'PENDING') {
+    if (expense.status !== ExpenseStatus.PENDING) {
       return { success: false, message: 'Klaim ini sudah tidak bisa diedit karena statusnya bukan PENDING.' };
     }
 
-    const serializedExpense = {
-      ...expense,
-      amount: Number(expense.amount),
+    return {
+      success: true,
+      expense: {
+        ...expense,
+        amount: Number(expense.amount),
+      },
     };
-
-    return { success: true, expense: serializedExpense };
   } catch (error) {
     console.error('Get Claim Error:', error);
     return { success: false, message: 'Terjadi kesalahan sistem.' };
@@ -158,7 +184,7 @@ export async function getClaimForEdit(expenseId: string) {
 }
 
 // ============================================================================
-// FUNGSI BARU: AMBIL DETAIL KLAIM UNTUK RIWAYAT
+// AMBIL DETAIL KLAIM UNTUK RIWAYAT (OWNER ONLY)
 // ============================================================================
 export async function getClaimDetail(expenseId: string) {
   try {
@@ -166,22 +192,23 @@ export async function getClaimDetail(expenseId: string) {
     if (!session || !session.userId) return { success: false, message: 'Sesi habis.' };
     const userId = session.userId;
 
-    const expense = await prisma.expense.findUnique({
-      where: { id: expenseId, userId: userId },
+    const expense = await prisma.expense.findFirst({
+      where: { id: expenseId, userId },
       include: {
         attachments: true,
-        category: { select: { name: true } }
-      }
+        category: { select: { name: true } },
+      },
     });
 
     if (!expense) return { success: false, message: 'Data tidak ditemukan.' };
 
-    const serializedExpense = {
-      ...expense,
-      amount: Number(expense.amount),
+    return {
+      success: true,
+      expense: {
+        ...expense,
+        amount: Number(expense.amount),
+      },
     };
-
-    return { success: true, expense: serializedExpense };
   } catch (error) {
     console.error('Get Claim Detail Error:', error);
     return { success: false, message: 'Terjadi kesalahan sistem.' };
@@ -189,109 +216,142 @@ export async function getClaimDetail(expenseId: string) {
 }
 
 // ============================================================================
-// FUNGSI BARU: UPDATE DATA KLAIM OLEH TEKNISI
+// UPDATE DATA KLAIM OLEH TEKNISI (ATOMIC PENDING CHECK + STRICT BLOB VALIDATION)
 // ============================================================================
 export async function updateReimbursement(expenseId: string, formData: FormData) {
   try {
     const session = await getVerifiedSession();
-    if (!session || !session.userId) return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    if (!session || !session.userId) {
+      return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    }
     const userId = session.userId;
 
-    // 1. Validasi Kepemilikan & Status
-    const existingExpense = await prisma.expense.findUnique({
-      where: { id: expenseId, userId: userId },
-      include: { attachments: true }
-    });
+    const rl = await checkActionRateLimit(`update:${userId}`, 20);
+    if (!rl.success) {
+      return { success: false, message: 'Terlalu banyak permintaan perubahan. Tunggu sebentar.' };
+    }
 
-    if (!existingExpense) return { success: false, message: 'Data tidak ditemukan.' };
-    if (existingExpense.status !== 'PENDING') return { success: false, message: 'Data yang sudah diproses tidak bisa diubah.' };
+    const amountRaw = formData.get('amount') as string;
+    const description = ((formData.get('description') as string) || '').trim().slice(0, 1000);
+    const categoryId = (formData.get('categoryId') as string)?.trim();
+    const expenseDate = (formData.get('expenseDate') as string)?.trim();
 
-    // 2. Parsial Data Teks
-    const amount = formData.get('amount') as string;
-    const description = formData.get('description') as string;
-    const categoryId = formData.get('categoryId') as string;
-    const expenseDate = formData.get('expenseDate') as string;
-
-    const kmBeforeStr = formData.get('kmBefore') as string;
-    const kmAfterStr = formData.get('kmAfter') as string;
+    const kmBeforeStr = (formData.get('kmBefore') as string)?.trim();
+    const kmAfterStr = (formData.get('kmAfter') as string)?.trim();
     const kmBefore = kmBeforeStr ? parseInt(kmBeforeStr, 10) : null;
     const kmAfter = kmAfterStr ? parseInt(kmAfterStr, 10) : null;
-    const vehiclePlate = formData.get('vehiclePlate') as string | null;
+    const vehiclePlateRaw = (formData.get('vehiclePlate') as string | null) || '';
+    const vehiclePlate = vehiclePlateRaw.trim().slice(0, 20).toUpperCase() || null;
 
-    if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) return { success: false, message: 'Nominal tidak valid!' };
-    if (!expenseDate || isNaN(Date.parse(expenseDate))) return { success: false, message: 'Tanggal pengeluaran tidak valid!' };
+    const amount = parsePositiveAmount(amountRaw);
+    if (amount === null) return { success: false, message: 'Nominal tidak valid!' };
+    const parsedExpenseDate = expenseDate ? new Date(expenseDate) : null;
+    if (
+      !parsedExpenseDate ||
+      Number.isNaN(parsedExpenseDate.getTime()) ||
+      parsedExpenseDate.getFullYear() < 2000 ||
+      parsedExpenseDate.getFullYear() > 2100
+    ) {
+      return { success: false, message: 'Tanggal pengeluaran tidak valid!' };
+    }
     if (!categoryId) return { success: false, message: 'Kategori wajib dipilih!' };
 
-    // 3. Proses URL Baru (Hanya jika ada URL yang diubah/diunggah ulang oleh klien)
-    const newUrls = {
-      RECEIPT: formData.get('receiptUrl') as string | null,
-      EVIDENCE_1: formData.get('evidence1Url') as string | null,
-      EVIDENCE_2: formData.get('evidence2Url') as string | null,
-      EVIDENCE_3: formData.get('evidence3Url') as string | null,
+    const validCategory = await prisma.expenseCategory.findUnique({
+      where: { id: categoryId },
+      select: { id: true },
+    });
+    if (!validCategory) return { success: false, message: 'Kategori tidak ditemukan.' };
+
+    if (kmBefore !== null && (!Number.isFinite(kmBefore) || kmBefore < 0)) {
+      return { success: false, message: 'KM Sebelum tidak valid!' };
+    }
+    if (kmAfter !== null && (!Number.isFinite(kmAfter) || kmAfter < 0)) {
+      return { success: false, message: 'KM Sesudah tidak valid!' };
+    }
+    if (kmBefore !== null && kmAfter !== null && kmAfter < kmBefore) {
+      return { success: false, message: 'KM Sesudah tidak boleh lebih kecil dari KM Sebelum!' };
+    }
+
+    const newUrls: Record<AttachmentType, string | null> = {
+      RECEIPT: ((formData.get('receiptUrl') as string | null) || '').trim() || null,
+      EVIDENCE_1: ((formData.get('evidence1Url') as string | null) || '').trim() || null,
+      EVIDENCE_2: ((formData.get('evidence2Url') as string | null) || '').trim() || null,
+      EVIDENCE_3: ((formData.get('evidence3Url') as string | null) || '').trim() || null,
     };
 
-    const oldBlobUrlsToDelete: string[] = [];
-    const oldAttachmentsMap = new Map(existingExpense.attachments.map(a => [a.type, a]));
-    const updatedAttachments: { id?: string, type: AttachmentType, fileUrl: string }[] = [];
-
-    // [LOGIKA ALGORITMA]: Cek mana saja foto yang diganti
-    for (const [type, newUrl] of Object.entries(newUrls)) {
-      if (newUrl) { // Jika klien mengirim URL baru untuk tipe ini
-        const oldFile = oldAttachmentsMap.get(type as AttachmentType);
-        if (oldFile) {
-          updatedAttachments.push({ id: oldFile.id, type: type as AttachmentType, fileUrl: newUrl });
-          if (oldFile.fileUrl.includes('blob.vercel-storage.com')) {
-            oldBlobUrlsToDelete.push(oldFile.fileUrl); // Tandai URL lama untuk dihapus
-          }
-        } else {
-          updatedAttachments.push({ type: type as AttachmentType, fileUrl: newUrl });
-        }
+    // Validasi ketat setiap URL baru milik namespace user ini
+    for (const url of Object.values(newUrls)) {
+      if (url && !isValidBlobUrl(url, userId)) {
+        return { success: false, message: 'URL lampiran foto tidak sah.' };
       }
     }
 
-    // 4. Update Database (Atomic Transaction)
-    await prisma.$transaction(async (tx) => {
-      await tx.expense.update({
-        where: { id: expenseId },
-        data: {
-          categoryId,
-          amount: parseFloat(amount),
-          description,
-          vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
-          kmBefore,
-          kmAfter,
-          expenseDate: new Date(expenseDate),
-        }
+    const txOutcome = await prisma.$transaction(async (tx) => {
+      const existingExpense = await tx.expense.findFirst({
+        where: { id: expenseId, userId },
+        include: { attachments: true },
       });
 
-      for (const patch of updatedAttachments) {
-        if (patch.id) {
+      if (!existingExpense) {
+        return { ok: false, message: 'Data tidak ditemukan.', oldUrls: [] as string[] };
+      }
+      if (existingExpense.status !== ExpenseStatus.PENDING) {
+        return { ok: false, message: 'Data yang sudah diproses tidak bisa diubah.', oldUrls: [] as string[] };
+      }
+
+      // Atomic check: gagal jika admin keburu menyetujui/menolak di waktu bersamaan
+      const updated = await tx.expense.updateMany({
+        where: { id: expenseId, userId, status: ExpenseStatus.PENDING },
+        data: {
+          categoryId,
+          amount,
+          description,
+          vehiclePlate,
+          kmBefore,
+          kmAfter,
+          expenseDate: parsedExpenseDate,
+        },
+      });
+
+      if (updated.count !== 1) {
+        return { ok: false, message: 'Laporan sudah diproses admin dan tidak bisa diubah.', oldUrls: [] as string[] };
+      }
+
+      const oldBlobUrlsToDelete: string[] = [];
+      const oldAttachmentsMap = new Map(existingExpense.attachments.map((a) => [a.type, a]));
+
+      for (const [type, newUrl] of Object.entries(newUrls)) {
+        if (!newUrl) continue;
+        const attType = type as AttachmentType;
+        const oldFile = oldAttachmentsMap.get(attType);
+        if (oldFile) {
           await tx.expenseAttachment.update({
-            where: { id: patch.id },
-            data: { fileUrl: patch.fileUrl }
+            where: { id: oldFile.id },
+            data: { fileUrl: newUrl },
           });
+          if (oldFile.fileUrl !== newUrl && isValidBlobUrl(oldFile.fileUrl)) {
+            oldBlobUrlsToDelete.push(oldFile.fileUrl);
+          }
         } else {
           await tx.expenseAttachment.create({
-            data: { expenseId: expenseId, type: patch.type, fileUrl: patch.fileUrl }
+            data: { expenseId, type: attType, fileUrl: newUrl },
           });
         }
       }
+
+      return { ok: true, message: 'Perubahan laporan berhasil disimpan!', oldUrls: oldBlobUrlsToDelete };
     });
 
-    // 5. Hapus foto lama dari Vercel Blob
-    if (oldBlobUrlsToDelete.length > 0) {
-      try {
-        await del(oldBlobUrlsToDelete);
-        console.log('âœ… File lama berhasil dihapus dari Vercel Blob:', oldBlobUrlsToDelete.length);
-      } catch (blobErr) {
-        console.error('âš ï¸ Gagal menghapus file lama dari Vercel Blob:', blobErr);
-      }
+    if (!txOutcome.ok) {
+      return { success: false, message: txOutcome.message };
     }
+
+    await safeDeleteOldBlobs(txOutcome.oldUrls);
 
     revalidatePath('/submit');
     revalidatePath('/admin');
-    return { success: true, message: 'Perubahan laporan berhasil disimpan!' };
-
+    revalidatePath('/admin/approval');
+    return { success: true, message: txOutcome.message };
   } catch (error) {
     console.error('Update Claim Error:', error);
     return { success: false, message: 'Terjadi kesalahan internal saat menyimpan perubahan.' };

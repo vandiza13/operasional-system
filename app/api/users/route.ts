@@ -1,20 +1,16 @@
 import { getAllUsers, resetAndReseedUsers } from '@/app/actions/user';
-import { getSession } from '@/lib/session';
-import prisma from '@/lib/prisma';
+import { getVerifiedSession } from '@/lib/session';
+import { isDangerousAdminRouteEnabled } from '@/lib/security';
 
 /**
- * GET /api/users - See all users in database
- * POST /api/users - Reset and reseed database with fresh test users
- * PROTECTED: Only SUPER_ADMIN can access.
+ * GET /api/users - See all users in database (SUPER_ADMIN ONLY)
+ * POST /api/users - Reset and reseed database (SUPER_ADMIN + DEV/OPT-IN ONLY)
  */
 
 async function requireSuperAdmin() {
-  const session = await getSession();
-  if (!session || !session.userId) return null;
-  const userId = session.userId;
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
-  if (!user || user.role !== 'SUPER_ADMIN') return null;
-  return user;
+  const session = await getVerifiedSession();
+  if (!session || session.userRole !== 'SUPER_ADMIN') return null;
+  return session;
 }
 
 export async function GET() {
@@ -29,6 +25,13 @@ export async function POST(request: Request) {
   const admin = await requireSuperAdmin();
   if (!admin) return Response.json({ success: false, message: 'Unauthorized' }, { status: 401 });
 
+  if (!isDangerousAdminRouteEnabled()) {
+    return Response.json(
+      { success: false, message: 'Endpoint reset seed dinonaktifkan di environment produksi.' },
+      { status: 403 }
+    );
+  }
+
   const { action } = await request.json().catch(() => ({}));
 
   if (action === 'reset') {
@@ -36,8 +39,11 @@ export async function POST(request: Request) {
     return Response.json(result);
   }
 
-  return Response.json({
-    success: false,
-    message: 'Invalid action. Use action: "reset" to reset database'
-  });
+  return Response.json(
+    {
+      success: false,
+      message: 'Aksi tidak valid.',
+    },
+    { status: 400 }
+  );
 }
