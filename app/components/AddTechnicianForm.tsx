@@ -1,75 +1,152 @@
 'use client'
 
 import { useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { createTechnician } from '@/app/actions/admin';
-import { Wrench, CheckCircle2, AlertTriangle, Plus } from 'lucide-react';
+import { Wrench, Plus, Eye, EyeOff } from 'lucide-react';
 
 export default function AddTechnicianForm() {
   const formRef = useRef<HTMLFormElement>(null);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (formData: FormData) => {
     setLoading(true);
-    setMessage('');
-    const result = await createTechnician(formData);
-    setMessage(result.message);
-    setIsSuccess(result.success);
-    setLoading(false);
-    if (result.success) formRef.current?.reset();
+    try {
+      const result = await createTechnician(formData);
+      if (result.success) {
+        toast.success(result.message);
+        formRef.current?.reset();
+      } else {
+        toast.error(result.message);
+      }
+    } catch {
+      toast.error('Gagal mendaftarkan teknisi.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="bg-slate-800/50 p-6 md:p-8 rounded-[2rem] shadow-lg border border-slate-700/50 relative overflow-hidden backdrop-blur-sm">
-      <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-purple-500 to-indigo-600"></div>
-      
-      <h2 className="text-xl font-extrabold text-white mb-1 flex items-center">
-        <span className="bg-purple-500/20 p-2 rounded-xl mr-3 shadow-sm border border-purple-500/20"><Wrench className="w-5 h-5 text-purple-400" /></span> Tambah Teknisi Baru
-      </h2>
-      <p className="text-sm text-slate-400 mb-6 font-medium">Lengkapi identitas resmi tim lapangan.</p>
-
-      {message && (
-        <div className={`p-4 mb-6 rounded-2xl text-sm font-bold flex items-center gap-2 ${isSuccess ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'}`}>
-          <span>{isSuccess ? <CheckCircle2 className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}</span> {message}
+    <div className="bg-surface p-6 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-9 h-9 bg-muted-surface border border-line rounded-lg flex items-center justify-center text-ink">
+          <Wrench className="w-4 h-4" />
         </div>
-      )}
+        <div>
+          <h2 className="text-base font-bold text-ink">Tambah Teknisi Baru</h2>
+          <p className="text-xs text-muted">Lengkapi identitas resmi tim lapangan.</p>
+        </div>
+      </div>
 
-      <form ref={formRef} action={handleSubmit} className="space-y-5">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <form ref={formRef} action={handleSubmit} className="space-y-4 mt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">NIK Karyawan <span className="text-rose-500">*</span></label>
-            <input type="text" name="nik" required placeholder="Contoh: 12345678" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              NIK Karyawan <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ''); }}
+              name="nik"
+              required
+              placeholder="12345678"
+              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm tabular-nums outline-none transition-colors placeholder:text-faint"
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">Nama Lengkap <span className="text-rose-500">*</span></label>
-            <input type="text" name="name" required placeholder="Contoh: Budi Santoso" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              Nama Lengkap <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              type="text"
+              name="name"
+              required
+              placeholder="Budi Santoso"
+              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm outline-none transition-colors placeholder:text-faint"
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">Posisi / Jabatan <span className="text-rose-500">*</span></label>
-            <input type="text" name="position" required placeholder="Contoh: Teknisi Fiber Optik" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              Posisi / Jabatan <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              type="text"
+              name="position"
+              required
+              placeholder="Teknisi Fiber Optik"
+              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm outline-none transition-colors placeholder:text-faint"
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">Nomor WhatsApp <span className="text-rose-500">*</span></label>
-            <input type="tel" name="phone" required placeholder="Contoh: 081234567890" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              Nomor WhatsApp <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              type="tel"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ''); }}
+              name="phone"
+              required
+              placeholder="081234567890"
+              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm tabular-nums outline-none transition-colors placeholder:text-faint"
+            />
           </div>
         </div>
-        
-        <div className="w-full h-px bg-slate-700/50 my-2"></div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="w-full h-px bg-line" />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">Email Login <span className="text-rose-500">*</span></label>
-            <input type="email" name="email" required placeholder="budi@perusahaan.com" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              Email Login <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              type="email"
+              name="email"
+              required
+              placeholder="budi@perusahaan.com"
+              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm outline-none transition-colors placeholder:text-faint"
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-slate-400 ml-1">Password Awal <span className="text-rose-500">*</span></label>
-            <input type="password" name="password" required placeholder="Minimal 6 karakter" className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm outline-none transition-all placeholder:text-slate-600" />
+            <label className="block text-xs font-semibold text-body">
+              Password Awal <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                name="password"
+                required
+                minLength={6}
+                placeholder="Minimal 6 karakter"
+                className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm outline-none transition-colors placeholder:text-faint"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(p => !p)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors"
+                aria-label="Toggle password"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="pt-2">
-          <button type="submit" disabled={loading} className={`w-full md:w-auto px-8 py-3.5 text-white text-sm font-bold rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 ${loading ? 'bg-slate-700 text-slate-400 cursor-not-allowed shadow-none' : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-95 shadow-purple-900/50'}`}>
+        <div className="pt-1">
+          <button
+            type="submit"
+            disabled={loading}
+            className={`w-full px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors flex justify-center items-center gap-2 ${
+              loading
+                ? 'bg-line text-faint cursor-not-allowed'
+                : 'bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413]'
+            }`}
+          >
             {loading ? 'Menyimpan...' : <><Plus className="w-4 h-4" /> Daftarkan Teknisi</>}
           </button>
         </div>

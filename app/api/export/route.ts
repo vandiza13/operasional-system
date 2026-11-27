@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import ExcelJS from 'exceljs';
 import { getSession } from '@/lib/session';
+import { getMonthRangeWIB } from '@/lib/date-wib';
 
 // Paksa Dynamic agar selalu mengambil data terbaru
 export const dynamic = 'force-dynamic';
@@ -18,11 +19,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // 2. AMBIL PARAMETER TANGGAL & STATUS
+    // 2. AMBIL PARAMETER TANGGAL, BULAN & STATUS
     const { searchParams } = new URL(req.url);
     const startDateParam = searchParams.get('startDate');
     const endDateParam = searchParams.get('endDate');
-    const statusParam = searchParams.get('status'); 
+    const monthParam = searchParams.get('month');
+    const statusParam = searchParams.get('status');
 
     let startDate: Date;
     let endDate: Date;
@@ -31,13 +33,9 @@ export async function GET(req: NextRequest) {
       startDate = new Date(`${startDateParam}T00:00:00+07:00`);
       endDate = new Date(`${endDateParam}T23:59:59+07:00`);
     } else {
-      const nowStr = new Date().toLocaleString("en-US", { timeZone: "Asia/Jakarta" });
-      const currentDateWIB = new Date(nowStr);
-      const year = currentDateWIB.getFullYear();
-      const monthIndex = currentDateWIB.getMonth();
-
-      startDate = new Date(Date.UTC(year, monthIndex, 1, -7, 0, 0, 0));
-      endDate = new Date(Date.UTC(year, monthIndex + 1, 0, 23 - 7, 59, 59, 999));
+      const range = getMonthRangeWIB(monthParam);
+      startDate = range.startDate;
+      endDate = range.endDate;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

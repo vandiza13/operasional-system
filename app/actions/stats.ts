@@ -2,6 +2,7 @@
 
 import prisma from '@/lib/prisma';
 import { getVerifiedSession } from '@/lib/session';
+import { getMonthRangeWIB } from '@/lib/date-wib';
 
 export async function getTechnicianStats(month?: string) {
   try {
@@ -15,15 +16,7 @@ export async function getTechnicianStats(month?: string) {
     let dateFilter = {};
 
     if (month) {
-      const year = parseInt(month.split('-')[0]);
-      const monthIndex = parseInt(month.split('-')[1]) - 1;
-
-      // Jam 00:00 WIB = Jam 17:00 UTC (Hari sebelumnya)
-      const startDate = new Date(Date.UTC(year, monthIndex, 1, -7, 0, 0, 0));
-
-      // Jam 23:59:59 WIB = Jam 16:59:59 UTC
-      const endDate = new Date(Date.UTC(year, monthIndex + 1, 0, 23 - 7, 59, 59, 999));
-
+      const { startDate, endDate } = getMonthRangeWIB(month);
       dateFilter = {
         expenseDate: {
           gte: startDate,
@@ -33,37 +26,38 @@ export async function getTechnicianStats(month?: string) {
     }
 
     // ==========================================
-    // 2. DATA KEUANGAN (TERKENA FILTER BULAN)
+    // 2. DATA KEUANGAN (TERKENA FILTER BULAN) & ANTREAN FIFO PER TEKNISI
     // ==========================================
-    const pending = await prisma.expense.aggregate({
-      _sum: { amount: true },
-      where: { userId, status: 'PENDING', ...dateFilter }
-    });
-    const approved = await prisma.expense.aggregate({
-      _sum: { amount: true },
-      where: { userId, status: 'APPROVED', ...dateFilter }
-    });
-    const paid = await prisma.expense.aggregate({
-      _sum: { amount: true },
-      where: { userId, status: 'PAID', ...dateFilter }
-    });
+    const [pending, approved, paid, approvedQueue] = await Promise.all([
+      prisma.expense.aggregate({
+        _sum: { amount: true },
+        where: { userId, status: 'PENDING', ...dateFilter }
+      }),
+      prisma.expense.aggregate({
+        _sum: { amount: true },
+        where: { userId, status: 'APPROVED', ...dateFilter }
+      }),
+      prisma.expense.aggregate({
+        _sum: { amount: true },
+        where: { userId, status: 'PAID', ...dateFilter }
+      }),
+      // Antrean bersifat sepanjang masa (FIFO), dikelompokkan per teknisi persis seperti /admin/queue
+      prisma.expense.findMany({
+        where: { status: 'APPROVED' },
+        orderBy: { approvedAt: 'asc' },
+        select: { userId: true }
+      }),
+    ]);
 
-    // ==========================================
-    // 3. POSISI ANTREAN (TIDAK BOLEH DI-FILTER BULAN)
-    // ==========================================
-    // Antrean bersifat "sepanjang masa" (FIFO), jadi jangan gunakan dateFilter di sini
-    const oldestApproved = await prisma.expense.findFirst({
-      where: { userId, status: 'APPROVED' },
-      orderBy: { approvedAt: 'asc' }
-    });
-
-    let queuePosition = 0;
-    if (oldestApproved?.approvedAt) {
-      const peopleAhead = await prisma.expense.count({
-        where: { status: 'APPROVED', approvedAt: { lt: oldestApproved.approvedAt } }
-      });
-      queuePosition = peopleAhead + 1;
+    const uniqueTechQueue: string[] = [];
+    for (const item of approvedQueue) {
+      if (!uniqueTechQueue.includes(item.userId)) {
+        uniqueTechQueue.push(item.userId);
+      }
     }
+
+    const techIdx = uniqueTechQueue.indexOf(userId);
+    const queuePosition = techIdx >= 0 ? techIdx + 1 : 0;
 
     return {
       pending: Number(pending._sum.amount || 0),
@@ -84,10 +78,15 @@ export async function getTechnicianStats(month?: string) {
 export interface ClaimHistory {
   id: string;
   expenseDate: Date;
+  categoryId: string;
   categoryName: string;
   amount: number;
   status: string;
   description: string | null;
+  cleanDescription: string;
+  vehiclePlate: string | null;
+  kmBefore: number | null;
+  kmAfter: number | null;
   rejectionReason: string | null;
   createdAt: Date;
 }
@@ -101,10 +100,7 @@ export async function getTechnicianClaims(month?: string): Promise<ClaimHistory[
     // Filter bulan (sama seperti getTechnicianStats)
     let dateFilter = {};
     if (month) {
-      const year = parseInt(month.split('-')[0]);
-      const monthIndex = parseInt(month.split('-')[1]) - 1;
-      const startDate = new Date(Date.UTC(year, monthIndex, 1, -7, 0, 0, 0));
-      const endDate = new Date(Date.UTC(year, monthIndex + 1, 0, 23 - 7, 59, 59, 999));
+      const { startDate, endDate } = getMonthRangeWIB(month);
       dateFilter = {
         expenseDate: {
           gte: startDate,
@@ -138,13 +134,22 @@ export async function getTechnicianClaims(month?: string): Promise<ClaimHistory[
         }
       }
 
+      const cleanDescription = (expense.description || '')
+        .replace(/REJECTED:\s*.+?(\n|$)/, '')
+        .trim();
+
       return {
         id: expense.id,
         expenseDate: expense.expenseDate,
+        categoryId: expense.categoryId,
         categoryName: expense.category.name,
         amount: Number(expense.amount),
         status: expense.status,
         description: expense.description,
+        cleanDescription,
+        vehiclePlate: expense.vehiclePlate,
+        kmBefore: expense.kmBefore,
+        kmAfter: expense.kmAfter,
         rejectionReason,
         createdAt: expense.createdAt
       };

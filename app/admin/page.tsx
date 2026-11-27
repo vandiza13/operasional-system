@@ -4,7 +4,18 @@ import TopUpModal from './TopUpModal';
 import MonthFilter from './MonthFilter';
 import ExportButton from './ExportButton';
 import { Suspense } from 'react';
-import { Wallet, CheckCircle2, AlertTriangle, Clock, Landmark, FileText, Banknote, Users } from 'lucide-react';
+import {
+  Wallet,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Landmark,
+  FileText,
+  Banknote,
+  Users,
+  ArrowUpRight,
+} from 'lucide-react';
+import { getMonthRangeWIB } from '@/lib/date-wib';
 
 // WAJIB: Agar Next.js selalu menarik data terbaru (tidak di-cache)
 export const dynamic = 'force-dynamic';
@@ -12,24 +23,11 @@ export const dynamic = 'force-dynamic';
 export default async function AdminDashboard({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>; // Next.js 15 Async Params
+  searchParams: Promise<{ month?: string }>;
 }) {
-
-  // 1. TENTUKAN RENTANG TANGGAL (START & END DATE) BERDASARKAN FILTER
+  // 1. TENTUKAN RENTANG TANGGAL (START & END DATE) BERDASARKAN FILTER WIB
   const resolvedParams = await searchParams;
-  const monthParam = resolvedParams?.month;
-
-  // 🔥 Dapatkan Waktu Server Saat Ini secara Spesifik di WIB
-  const nowStr = new Date().toLocaleString("en-US", { timeZone: "Asia/Jakarta" });
-  const currentDateWIB = new Date(nowStr);
-
-  // Jika ada parameter bulan, gunakan itu. Jika tidak, gunakan bulan WIB saat ini.
-  const year = monthParam ? parseInt(monthParam.split('-')[0]) : currentDateWIB.getFullYear();
-  const monthIndex = monthParam ? parseInt(monthParam.split('-')[1]) - 1 : currentDateWIB.getMonth();
-
-  // 🔥 KUNCI ZONA WAKTU WIB (UTC+7) SECARA ABSOLUT
-  const startDate = new Date(Date.UTC(year, monthIndex, 1, -7, 0, 0, 0));
-  const endDate = new Date(Date.UTC(year, monthIndex + 1, 0, 23 - 7, 59, 59, 999));
+  const { year, monthIndex, startDate, endDate } = getMonthRangeWIB(resolvedParams?.month);
 
   // Filter Prisma
   const dateFilter = {
@@ -39,145 +37,202 @@ export default async function AdminDashboard({
     },
   };
 
-  // 2. QUERY METRIK (DIFILTER BERDASARKAN BULAN) & SALDO KAS (ALL TIME)
+  // 2. QUERY METRIK (DIFILTER BERDASARKAN BULAN) & SALDO KAS + ANTREAN AKTUAL (ALL TIME)
   const [
     sumPending, sumApproved, sumPaid,
     countPending, countQueue, countTechs,
-    lastLedger
+    lastLedger, sumApprovedAllTime
   ] = await Promise.all([
     prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PENDING', ...dateFilter } }),
     prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED', ...dateFilter } }),
     prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PAID', ...dateFilter } }),
     prisma.expense.count({ where: { status: 'PENDING', ...dateFilter } }),
     prisma.expense.count({ where: { status: 'APPROVED', ...dateFilter } }),
-    // Jumlah Teknisi dan Saldo Buku Kas TIDAK BOLEH difilter bulan
     prisma.user.count({ where: { role: 'TECHNICIAN' } }),
-    prisma.operationalLedger.findFirst({ orderBy: { createdAt: 'desc' } })
+    prisma.operationalLedger.findFirst({ orderBy: { createdAt: 'desc' } }),
+    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED' } }),
   ]);
 
   const currentBalance = lastLedger ? Number(lastLedger.balance) : 0;
-  const formatRupiah = (angka: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
+  const totalAllTimeApproved = Number(sumApprovedAllTime._sum.amount || 0);
+  const formatRupiah = (angka: number) =>
+    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
 
-  // Nama bulan untuk ditampilkan di UI
-  const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const MONTHS_ID = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  ];
   const monthName = `${MONTHS_ID[monthIndex]} ${year}`;
 
   return (
     <div className="space-y-6">
 
       {/* HEADER PAGE DENGAN FILTER */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight">Ringkasan Sistem</h2>
-          <p className="text-sm text-slate-400 font-medium mt-1">
-            Data statistik laporan untuk periode <span className="text-white font-bold">{monthName}</span>
+          <h2 className="text-2xl font-bold text-ink tracking-tight">Ringkasan Sistem</h2>
+          <p className="text-sm text-body mt-1">
+            Data statistik laporan periode <span className="text-ink font-semibold">{monthName}</span>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mt-4 sm:mt-0">
-          <Suspense fallback={<div className="bg-slate-800/80 px-4 py-2.5 rounded-xl border border-slate-700 text-sm text-slate-400">Loading...</div>}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Suspense fallback={<div className="bg-surface px-4 py-2 rounded-lg border border-line text-sm text-muted">Memuat...</div>}>
             <MonthFilter />
           </Suspense>
-          <Suspense fallback={<div className="bg-emerald-600/50 px-4 py-2.5 rounded-xl text-sm text-white/50">Loading...</div>}>
+          <Suspense fallback={<div className="bg-surface px-4 py-2 rounded-lg border border-line text-sm text-muted">Memuat...</div>}>
             <ExportButton />
           </Suspense>
           <TopUpModal />
         </div>
       </div>
 
-      {/* KARTU SALDO OPERASIONAL (HERO CARD) - TIDAK TERPENGARUH FILTER BULAN */}
-      <div className="bg-gradient-to-br from-indigo-900 via-slate-800 to-slate-900 p-8 rounded-3xl shadow-xl border border-indigo-500/30 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      {/* KARTU SALDO OPERASIONAL - TIDAK TERPENGARUH FILTER BULAN */}
+      <div className="bg-surface text-ink p-6 sm:p-8 rounded-xl border border-line-strong shadow-[0_1px_3px_rgba(20,20,19,0.05)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
-            <p className="text-sm font-black text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-2">
-              <Wallet className="w-5 h-5" /> Saldo Operasional Saat Ini
+            <p className="text-xs font-semibold text-muted uppercase tracking-wider flex items-center gap-2 mb-2.5">
+              <span className="w-7 h-7 rounded-md bg-muted-surface border border-line flex items-center justify-center text-ink">
+                <Wallet className="w-4 h-4" />
+              </span>
+              Saldo Operasional Saat Ini
             </p>
-            <p className="text-4xl md:text-5xl font-black text-white tracking-tight">
+            <p className="text-3xl sm:text-5xl font-bold text-ink tracking-tight tabular-nums">
               {formatRupiah(currentBalance)}
             </p>
           </div>
 
-          <div className="bg-slate-950/40 px-5 py-3 rounded-2xl border border-slate-700/50 backdrop-blur-sm">
-            <p className="text-xs text-slate-400 font-bold uppercase mb-1">Status Keuangan</p>
-            {currentBalance >= Number(sumApproved._sum.amount || 0) ? (
-              <p className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" /> Aman untuk Antrean ({monthName})
+          <div
+            className={`px-4 py-3.5 rounded-lg border lg:max-w-md ${
+              currentBalance >= totalAllTimeApproved
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70'
+                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70'
+            }`}
+          >
+            <p className="text-[11px] text-muted font-semibold uppercase tracking-wider mb-1">
+              Kecukupan Kas (Total Antrean Cair)
+            </p>
+            {currentBalance >= totalAllTimeApproved ? (
+              <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2 tabular-nums">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Aman untuk seluruh antrean ({formatRupiah(totalAllTimeApproved)})</span>
               </p>
             ) : (
-              <p className="text-sm font-bold text-red-400 flex items-center gap-1.5 animate-pulse">
-                <AlertTriangle className="w-4 h-4" /> Kurang untuk Antrean ({monthName})
+              <p className="text-sm font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2 tabular-nums">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Kurang {formatRupiah(totalAllTimeApproved - currentBalance)} (Total antrean: {formatRupiah(totalAllTimeApproved)})
+                </span>
               </p>
             )}
           </div>
         </div>
       </div>
 
-      {/* 3 KARTU RUPIAH UTAMA (DARK MODE) - DIFILTER BERDASARKAN BULAN */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      {/* 3 KARTU RUPIAH UTAMA - DIFILTER BERDASARKAN BULAN */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
         {/* KARTU PENDING */}
-        <div className="bg-slate-800/50 p-6 rounded-3xl shadow-lg border border-amber-500/20 relative overflow-hidden group backdrop-blur-sm">
-          <div className="absolute -top-4 -right-4 bg-amber-500/10 w-24 h-24 rounded-full transition-transform group-hover:scale-150 duration-500"></div>
-          <div className="relative z-10">
-            <p className="text-[11px] font-black text-amber-400 uppercase tracking-widest flex items-center gap-2">
-              <Clock className="w-5 h-5" /> Perlu Verifikasi
-            </p>
-            <p className="text-3xl font-black text-white mt-3">{formatRupiah(Number(sumPending._sum.amount || 0))}</p>
-            <p className="text-xs text-slate-400 font-medium mt-1">Ada {countPending} laporan baru di bulan ini</p>
+        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-muted uppercase tracking-wider">Perlu Verifikasi</p>
+            <span className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center">
+              <Clock className="w-4 h-4" />
+            </span>
           </div>
+          <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
+            {formatRupiah(Number(sumPending._sum.amount || 0))}
+          </p>
+          <p className="text-xs text-muted mt-1.5 tabular-nums">
+            {countPending} laporan menunggu di bulan ini
+          </p>
         </div>
 
         {/* KARTU ANTREAN (APPROVED) */}
-        <div className="bg-slate-800/50 p-6 rounded-3xl shadow-lg border border-blue-500/20 relative overflow-hidden group backdrop-blur-sm">
-          <div className="absolute -top-4 -right-4 bg-blue-500/10 w-24 h-24 rounded-full transition-transform group-hover:scale-150 duration-500"></div>
-          <div className="relative z-10">
-            <p className="text-[11px] font-black text-blue-400 uppercase tracking-widest flex items-center gap-2">
-              <Landmark className="w-5 h-5" /> Menunggu Cair
-            </p>
-            <p className="text-3xl font-black text-white mt-3">{formatRupiah(Number(sumApproved._sum.amount || 0))}</p>
-            <p className="text-xs text-slate-400 font-medium mt-1">{countQueue} antrean belum ditransfer</p>
+        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-muted uppercase tracking-wider">Menunggu Cair</p>
+            <span className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/70 flex items-center justify-center">
+              <Landmark className="w-4 h-4" />
+            </span>
           </div>
+          <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
+            {formatRupiah(Number(sumApproved._sum.amount || 0))}
+          </p>
+          <p className="text-xs text-muted mt-1.5 tabular-nums">
+            {countQueue} antrean belum ditransfer
+          </p>
         </div>
 
         {/* KARTU CAIR (PAID) */}
-        <div className="bg-slate-800/50 p-6 rounded-3xl shadow-lg border border-emerald-500/20 relative overflow-hidden group backdrop-blur-sm">
-          <div className="absolute -top-4 -right-4 bg-emerald-500/10 w-24 h-24 rounded-full transition-transform group-hover:scale-150 duration-500"></div>
-          <div className="relative z-10">
-            <p className="text-[11px] font-black text-emerald-400 uppercase tracking-widest flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5" /> Total Dicairkan
-            </p>
-            <p className="text-3xl font-black text-white mt-3">{formatRupiah(Number(sumPaid._sum.amount || 0))}</p>
-            <p className="text-xs text-slate-400 font-medium mt-1">Pengeluaran sukses di bulan ini</p>
+        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-muted uppercase tracking-wider">Total Dicairkan</p>
+            <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center">
+              <CheckCircle2 className="w-4 h-4" />
+            </span>
           </div>
+          <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
+            {formatRupiah(Number(sumPaid._sum.amount || 0))}
+          </p>
+          <p className="text-xs text-muted mt-1.5">
+            Pengeluaran selesai di bulan ini
+          </p>
         </div>
       </div>
 
       {/* QUICK ACTION CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-8">
-        <Link href="/admin/approval" className="bg-slate-800/40 p-5 rounded-2xl border border-slate-700/50 shadow-sm hover:shadow-lg hover:border-amber-500/50 hover:bg-slate-800 transition-all group flex items-center gap-4">
-          <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><FileText className="w-6 h-6" /></div>
-          <div>
-            <h3 className="font-bold text-white">Cek Bon Baru</h3>
-            <p className="text-xs text-slate-400">Verifikasi seluruh laporan pending</p>
-          </div>
-        </Link>
+      <div className="space-y-3">
+        <h3 className="text-xs font-semibold text-muted uppercase tracking-wider">Aksi Cepat</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <Link
+            href="/admin/approval"
+            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 rounded-lg flex items-center justify-center border border-amber-200 dark:border-amber-800/70 shrink-0">
+                <FileText className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="font-semibold text-sm text-ink">Cek Bon Baru</h4>
+                <p className="text-xs text-muted mt-0.5 truncate">Verifikasi seluruh laporan pending</p>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+          </Link>
 
-        <Link href="/admin/queue" className="bg-slate-800/40 p-5 rounded-2xl border border-slate-700/50 shadow-sm hover:shadow-lg hover:border-blue-500/50 hover:bg-slate-800 transition-all group flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-500/20 text-blue-400 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><Banknote className="w-6 h-6" /></div>
-          <div>
-            <h3 className="font-bold text-white">Transfer Dana</h3>
-            <p className="text-xs text-slate-400">Selesaikan seluruh antrean transfer</p>
-          </div>
-        </Link>
+          <Link
+            href="/admin/queue"
+            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 rounded-lg flex items-center justify-center border border-blue-200 dark:border-blue-800/70 shrink-0">
+                <Banknote className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="font-semibold text-sm text-ink">Transfer Dana</h4>
+                <p className="text-xs text-muted mt-0.5 truncate">Selesaikan antrean pencairan</p>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+          </Link>
 
-        <Link href="/admin/technicians" className="bg-slate-800/40 p-5 rounded-2xl border border-slate-700/50 shadow-sm hover:shadow-lg hover:border-purple-500/50 hover:bg-slate-800 transition-all group flex items-center gap-4">
-          <div className="w-12 h-12 bg-purple-500/20 text-purple-400 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><Users className="w-6 h-6" /></div>
-          <div>
-            <h3 className="font-bold text-white">Kelola Teknisi</h3>
-            <p className="text-xs text-slate-400">Saat ini ada {countTechs} staf aktif</p>
-          </div>
-        </Link>
+          <Link
+            href="/admin/technicians"
+            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 bg-muted-surface text-ink rounded-lg flex items-center justify-center border border-line shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="font-semibold text-sm text-ink">Kelola Teknisi</h4>
+                <p className="text-xs text-muted mt-0.5 truncate tabular-nums">{countTechs} staf lapangan aktif</p>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+          </Link>
+        </div>
       </div>
 
     </div>

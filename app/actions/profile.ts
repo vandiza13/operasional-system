@@ -3,7 +3,7 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import bcrypt from 'bcryptjs';
-import { getVerifiedSession } from '@/lib/session';
+import { getVerifiedSession, createSession } from '@/lib/session';
 
 // Pengecekan keamanan akun yang dilindungi
 const PROTECTED_EMAILS = process.env.PROTECTED_ADMIN_EMAILS?.split(',') || [];
@@ -51,6 +51,9 @@ export async function updateMyProfile(formData: FormData) {
                 ...(position !== null && { position }),
             }
         });
+
+        // Segarkan cookie sesi agar perubahan nama langsung tampil di header Admin/Teknisi
+        await createSession(userId, name, session.userRole);
 
         revalidatePath('/profile');
         revalidatePath('/admin');

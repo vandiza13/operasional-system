@@ -6,7 +6,7 @@ const prismaClientSingleton = () => {
   const databaseUrl = process.env.DATABASE_URL;
   
   if (!databaseUrl) {
-    throw new Error('❌ DATABASE_URL tidak ditemukan! Pastikan sudah di-set di file .env');
+    throw new Error('DATABASE_URL tidak ditemukan! Pastikan sudah di-set di file .env');
   }
 
   const connection = connect({ url: databaseUrl });

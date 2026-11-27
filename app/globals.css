@@ -1,42 +1,88 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #F7F7F5;         /* Warm Fintech Paper canvas */
+  --surface: #FFFFFF;        /* Solid elevated card surface */
+  --subtle: #FAFAF8;         /* Table header, inset boxes, footers */
+  --muted-surface: #F2F2EE;  /* Active nav pill, hover, neutral badges */
+  --segmented: #ECECE7;      /* Segmented tab rail */
+  --line: #E6E6E0;           /* Hairline border */
+  --line-strong: #D5D5CE;    /* Input & secondary button border */
+  --ink: #141413;            /* Deep editorial ink */
+  --body: #52524E;           /* Secondary text & labels */
+  --muted: #6E6E68;          /* Metadata & helper text */
+  --faint: #A3A39B;          /* Placeholders & subtle icons */
+  color-scheme: light;
+}
+
+html.dark {
+  --canvas: #0C0C0B;         /* Matte Carbon canvas (Linear/Vercel style) */
+  --surface: #161614;        /* Solid matte card surface */
+  --subtle: #1D1D1A;         /* Table header, inset boxes, footers */
+  --muted-surface: #252521;  /* Active nav pill, hover, neutral badges */
+  --segmented: #1A1A17;      /* Segmented tab rail */
+  --line: #2A2A25;           /* Crisp 1px dark hairline border */
+  --line-strong: #3B3B35;    /* Input & secondary button border */
+  --ink: #F3F3EE;            /* Warm off-white editorial ink */
+  --body: #B8B8B0;           /* Secondary text & labels */
+  --muted: #8E8E85;          /* Metadata & helper text */
+  --faint: #66665E;          /* Placeholders & subtle icons */
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-muted-surface: var(--muted-surface);
+  --color-segmented: var(--segmented);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-body: var(--body);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #080A10; /* Deep midnight premium space color */
-    --foreground: #F1F5F9; /* Crisp slate-100 */
-  }
-}
-
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11"; /* Optimal Geist configurations */
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom Highlight Selection */
 ::selection {
-  background-color: rgba(99, 102, 241, 0.3); /* indigo-500/30 */
-  color: white;
+  background-color: #141413;
+  color: #FFFFFF;
 }
 
-/* Elegant macOS-style Scrollbar */
+html.dark ::selection {
+  background-color: #F3F3EE;
+  color: #141413;
+}
+
+/* Native select options dark-mode fallback (Windows Chromium) */
+html.dark option {
+  background-color: #161614;
+  color: #F3F3EE;
+}
+
+/* Clean Minimal Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -45,9 +91,16 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
+  background: rgba(20, 20, 19, 0.16);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(20, 20, 19, 0.3);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(243, 243, 238, 0.16);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(243, 243, 238, 0.3);
 }

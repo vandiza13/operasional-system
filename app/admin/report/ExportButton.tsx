@@ -1,53 +1,51 @@
 'use client'
 
 import { useState } from 'react';
+import { Loader2, FileSpreadsheet } from 'lucide-react';
 
 export default function ExportButton({
-    startDate,
-    endDate,
-    status
+  startDate,
+  endDate,
+  status
 }: {
-    startDate: string;
-    endDate: string;
-    status: string;
+  startDate: string;
+  endDate: string;
+  status: string;
 }) {
-    const [isDownloading, setIsDownloading] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
 
-    const handleExport = () => {
-        setIsDownloading(true);
+  const handleExport = () => {
+    setIsDownloading(true);
 
-        // Rangkai URL Export
-        let exportUrl = `/api/export?status=${status}`;
-        if (startDate && endDate) {
-            exportUrl += `&startDate=${startDate}&endDate=${endDate}`;
-        }
+    let exportUrl = `/api/export?status=${status}`;
+    if (startDate && endDate) {
+      exportUrl += `&startDate=${startDate}&endDate=${endDate}`;
+    }
 
-        // Trigger download langsung ke API
-        window.location.href = exportUrl;
+    window.location.href = exportUrl;
+    setTimeout(() => setIsDownloading(false), 3000);
+  };
 
-        // Reset loading setelah beberapa saat
-        setTimeout(() => setIsDownloading(false), 3000);
-    };
-
-    return (
-        <button
-            onClick={handleExport}
-            disabled={isDownloading || !startDate || !endDate}
-            className={`h-[52px] px-6 rounded-2xl text-sm font-bold shadow-lg transition-all flex items-center justify-center gap-2 w-full sm:w-auto
-        ${isDownloading || !startDate || !endDate
-                    ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-900/50 hover:shadow-emerald-500/20 active:scale-95'
-                }`}
-        >
-            {isDownloading ? (
-                <>
-                    <span className="animate-spin">⏳</span> Mengekstrak...
-                </>
-            ) : (
-                <>
-                    <span>📊</span> Download Excel
-                </>
-            )}
-        </button>
-    );
+  return (
+    <button
+      type="button"
+      onClick={handleExport}
+      disabled={isDownloading || !startDate || !endDate}
+      className={`h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 w-full sm:w-auto ${
+        isDownloading || !startDate || !endDate
+          ? 'bg-muted-surface text-faint border border-line cursor-not-allowed'
+          : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+      }`}
+    >
+      {isDownloading ? (
+        <>
+          <Loader2 className="w-4 h-4 animate-spin" /> Mengekstrak...
+        </>
+      ) : (
+        <>
+          <FileSpreadsheet className="w-4 h-4" /> Download Excel
+        </>
+      )}
+    </button>
+  );
 }

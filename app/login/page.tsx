@@ -2,18 +2,31 @@
 
 import { useState, useEffect } from 'react';
 import { loginUser } from '@/app/actions/auth';
-import { useRouter } from 'next/navigation';
 import VandizaBrand from '@/app/components/VandizaBrand';
-import { Lock, AlertTriangle } from 'lucide-react';
+import ThemeToggle from '@/app/components/ThemeToggle';
+import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  Loader2,
+  Mail,
+  KeyRound,
+  ShieldCheck,
+  Receipt,
+  Landmark,
+  CheckCircle2,
+  Lock,
+} from 'lucide-react';
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [loginSuccess, setLoginSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [lockUntil, setLockUntil] = useState<string | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [countdown, setCountdown] = useState<string>('');
-  const router = useRouter();
 
   useEffect(() => {
     if (!lockUntil) {
@@ -49,11 +62,10 @@ export default function LoginPage() {
 
     if (result.success) {
       setLoginSuccess(true);
-      // Pintu Masuk Disesuaikan: Admin & Super Admin masuk ke portal yang sama
       if (result.role === 'SUPER_ADMIN' || result.role === 'ADMIN') {
         window.location.href = '/admin';
       } else {
-        window.location.href = '/submit'; // Teknisi masuk ke form
+        window.location.href = '/submit';
       }
     } else {
       setMessage(result.message);
@@ -68,111 +80,293 @@ export default function LoginPage() {
   };
 
   return (
-    // DARK THEME BACKGROUND
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-4 sm:p-6 font-sans selection:bg-indigo-500/30 selection:text-indigo-200 relative overflow-hidden">
+    <div className="min-h-screen bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12 font-sans">
 
       {/* FULL SCREEN LOADING OVERLAY */}
       {(loading || loginSuccess) && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center gap-4 transition-all duration-300">
-          <div className="relative">
-            <div className="w-16 h-16 border-4 border-indigo-500/20 rounded-full"></div>
-            <div className="w-16 h-16 border-4 border-transparent border-t-indigo-500 rounded-full animate-spin absolute top-0 left-0"></div>
+        <div className="fixed inset-0 z-50 bg-canvas/95 flex items-center justify-center p-4">
+          <div className="bg-surface border border-line rounded-xl px-7 py-6 shadow-[0_12px_32px_rgba(20,20,19,0.08)] flex flex-col items-center gap-3 text-center max-w-xs w-full">
+            {loginSuccess ? (
+              <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+            ) : (
+              <Loader2 className="w-7 h-7 text-ink animate-spin" />
+            )}
+            <div>
+              <p className="text-ink font-bold text-sm tracking-tight">
+                {loginSuccess ? 'Akses Terverifikasi' : 'Memverifikasi Akses...'}
+              </p>
+              <p className="text-muted text-xs mt-1">
+                {loginSuccess ? 'Mengarahkan ke dashboard Anda...' : 'Mohon tunggu sebentar'}
+              </p>
+            </div>
           </div>
-          <p className="text-white font-bold text-lg tracking-wider">
-            {loginSuccess ? 'Login Berhasil!' : 'Memverifikasi Akses...'}
-          </p>
-          <p className="text-indigo-400 text-sm font-medium animate-pulse">
-            {loginSuccess ? 'Mengarahkan ke Dashboard...' : 'Mohon tunggu sebentar'}
-          </p>
         </div>
       )}
 
-      {/* Background Ornaments */}
-      <div className="absolute top-1/4 left-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-[100px] pointer-events-none"></div>
-      <div className="absolute bottom-1/4 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-[100px] pointer-events-none"></div>
+      {/* LEFT PANEL: EDITORIAL BRAND & WORKFLOW SHOWCASE (DESKTOP) */}
+      <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between bg-subtle border-r border-line p-10 xl:p-14 relative overflow-hidden">
+        {/* Subtle Architectural Grid Pattern (Zero Blur, Zero Glow) */}
+        <svg
+          className="pointer-events-none absolute inset-0 h-full w-full text-ink/[0.035]"
+          aria-hidden="true"
+        >
+          <defs>
+            <pattern id="login-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="currentColor" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#login-grid)" />
+        </svg>
 
-      <div className="w-full max-w-md bg-slate-900/80 rounded-[2.5rem] shadow-2xl border border-slate-800 p-6 sm:p-10 relative overflow-hidden backdrop-blur-xl z-10">
-
-        {/* Dekorasi Latar Belakang Geometris Dalam Kotak */}
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-500"></div>
-
-        <div className="relative z-10 text-center mb-10 mt-4">
-          <div className="w-20 h-20 mx-auto bg-slate-950 rounded-2xl shadow-inner shadow-black/50 flex items-center justify-center mb-6 border border-slate-800 transform transition-transform hover:scale-105 hover:border-indigo-500/50 hover:shadow-indigo-500/20 duration-300">
-            <Lock className="w-10 h-10 text-indigo-400" />
+        {/* TOP BRAND MARK */}
+        <div className="relative z-10 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-ink text-canvas rounded-lg flex items-center justify-center">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <path d="M14 17.5h7" />
+                <path d="M17.5 14v7" />
+              </svg>
+            </div>
+            <div>
+              <span className="text-base font-bold tracking-tight text-ink block leading-none">OpsClaim</span>
+              <span className="text-[11px] font-medium text-muted block mt-0.5">Operational Expense System</span>
+            </div>
           </div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight">Masuk Sistem</h1>
-          <p className="text-sm text-slate-400 mt-2 font-medium tracking-wide">Aplikasi Operasional Internal</p>
+
+          <span className="px-2.5 py-1 rounded-md bg-surface border border-line text-[11px] font-semibold text-body tracking-wide">
+            Portal Internal
+          </span>
         </div>
 
-        {/* Notifikasi Error (Dark Mode) */}
-        {message && (
-          <div className={`p-4 mb-6 border rounded-2xl text-sm font-bold flex items-center gap-3 animate-in fade-in slide-in-from-top-2 ${
-            isLocked ? 'bg-red-500/10 border-red-500/50 text-red-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
-          }`}>
-            <AlertTriangle className="w-6 h-6 shrink-0" /> {message}
+        {/* CENTER EDITORIAL COPY + WORKFLOW CARD */}
+        <div className="relative z-10 max-w-xl my-auto py-10 space-y-8">
+          <div className="space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted">
+              Manajemen Reimbursement & Kas
+            </p>
+            <h1 className="text-3xl xl:text-4xl font-bold text-ink tracking-tight leading-[1.15]">
+              Kelola klaim operasional dan pencairan dana dalam satu alur yang terukur.
+            </h1>
+            <p className="text-sm text-body leading-relaxed max-w-md">
+              Dirancang untuk mempercepat pelaporan tim lapangan, verifikasi admin, dan pencatatan buku kas tanpa hambatan.
+            </p>
           </div>
-        )}
 
-        {isLocked ? (
-           <div className="text-center p-6 bg-red-950/30 border border-red-500/30 rounded-2xl">
-             <h2 className="text-xl font-bold text-red-400 mb-2">Akses Diblokir</h2>
-             <p className="text-sm text-red-300">Akun ini telah dikunci permanen karena terlalu banyak percobaan masuk yang gagal. Silahkan hubungi tim IT / Admin untuk membuka kunci akun.</p>
-           </div>
-        ) : (
-          <form action={handleLogin} className="space-y-5 relative z-10">
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-400 ml-1 uppercase tracking-widest">Email Karyawan</label>
-              <input
-                type="email" name="email" required placeholder="email@perusahaan.com"
-                disabled={loading || loginSuccess || !!lockUntil || isLocked}
-                className="w-full px-5 py-4 bg-slate-950 border border-slate-800 rounded-2xl focus:bg-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-white font-medium outline-none transition-all placeholder:text-slate-600 shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
-              />
+          {/* 3-PILLAR ARCHITECTURAL CARD */}
+          <div className="bg-surface border border-line rounded-xl divide-y divide-line shadow-[0_2px_10px_rgba(20,20,19,0.04)]">
+            <div className="p-4 flex items-start gap-3.5">
+              <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
+                <Receipt className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Pelaporan Lapangan Terstruktur</h2>
+                <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                  Catat nominal, jarak tempuh odometer, serta lampiran struk terkompresi langsung dari perangkat teknisi.
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-400 ml-1 uppercase tracking-widest">Password</label>
-              <input
-                type="password" name="password" required placeholder="••••••••"
-                disabled={loading || loginSuccess || !!lockUntil || isLocked}
-                className="w-full px-5 py-4 bg-slate-950 border border-slate-800 rounded-2xl focus:bg-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-white font-medium outline-none transition-all placeholder:text-slate-600 shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
-              />
+            <div className="p-4 flex items-start gap-3.5">
+              <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Verifikasi & Koreksi Transparan</h2>
+                <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                  Audit foto bukti dengan pratinjau galeri penuh, validasi nominal, serta pelacakan status klaim real-time.
+                </p>
+              </div>
             </div>
 
-            <div className="pt-6">
-              <button
-                type="submit" disabled={loading || loginSuccess || !!lockUntil || isLocked}
-                className={`w-full py-4 px-6 text-white font-bold text-lg rounded-2xl shadow-lg transition-all flex justify-center items-center gap-2 ${(loading || loginSuccess || !!lockUntil || isLocked)
-                  ? 'bg-slate-800 text-slate-500 shadow-none cursor-not-allowed border border-slate-700'
-                  : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] shadow-indigo-900/50 border border-indigo-500/50'
-                  }`}
+            <div className="p-4 flex items-start gap-3.5">
+              <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
+                <Landmark className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Kontrol Saldo & Antrean Cair</h2>
+                <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                  Pencairan terkonsolidasi per teknisi dengan mutasi buku kas otomatis dan ekspor laporan siap rekap.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* BOTTOM CREDIT */}
+        <div className="relative z-10 flex items-center justify-between pt-4 border-t border-line">
+          <div className="flex items-center gap-2 text-muted">
+            <div className="w-5 h-5 bg-ink rounded-md flex items-center justify-center">
+              <span className="text-[9px] font-bold text-canvas leading-none">V</span>
+            </div>
+            <span className="text-xs font-medium">
+              Crafted by{' '}
+              <a
+                href="https://www.vandiza.my.id"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-ink hover:underline underline-offset-2"
               >
-                {loading ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Memverifikasi...
-                  </>
-                ) : lockUntil ? (
-                  `Terkunci (${countdown})`
-                ) : (
-                  'Masuk Sekarang ➔'
-                )}
-              </button>
+                vandiza
+              </a>
+            </span>
+          </div>
+          <span className="text-xs text-muted">Digital Solutions · 2026</span>
+        </div>
+      </aside>
+
+      {/* RIGHT PANEL: FOCUSED AUTH WORKSPACE */}
+      <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between bg-canvas lg:bg-surface p-5 sm:p-8 lg:p-10">
+        {/* TOP BAR */}
+        <div className="flex items-center justify-between gap-3">
+          {/* Mobile Brand */}
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="w-8 h-8 bg-ink text-canvas rounded-lg flex items-center justify-center">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <path d="M14 17.5h7" />
+                <path d="M17.5 14v7" />
+              </svg>
             </div>
-          </form>
-        )}
+            <div>
+              <span className="text-sm font-bold text-ink block leading-none">OpsClaim</span>
+              <span className="text-[11px] font-medium text-muted block mt-0.5">Portal Internal</span>
+            </div>
+          </div>
 
+          <div className="hidden lg:block" />
+          <ThemeToggle showLabels />
+        </div>
 
+        {/* CENTERED FORM */}
+        <div className="w-full max-w-[380px] mx-auto my-auto py-8">
+          <div className="bg-surface lg:bg-transparent rounded-2xl lg:rounded-none border border-line lg:border-0 p-6 sm:p-8 lg:p-0 shadow-[0_2px_12px_rgba(20,20,19,0.04)] lg:shadow-none">
+            <div className="mb-7">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted-surface border border-line text-[11px] font-semibold text-body mb-4">
+                <Lock className="w-3 h-3 text-muted" /> Akses Terautentikasi
+              </div>
+              <h2 className="text-2xl font-bold text-ink tracking-tight">
+                Selamat datang kembali
+              </h2>
+              <p className="text-sm text-muted mt-1.5 leading-relaxed">
+                Masuk menggunakan akun operasional Anda untuk mengakses sistem.
+              </p>
+            </div>
 
-      </div>
+            {/* Notifikasi Error */}
+            {message && (
+              <div className="p-3.5 mb-5 border rounded-lg text-xs font-semibold flex items-start gap-2.5 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{message}</span>
+              </div>
+            )}
 
-      <div className="relative z-10 mt-10">
-        <VandizaBrand />
-      </div>
+            {isLocked ? (
+              <div className="p-5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-bold">Akses Akun Diblokir</h3>
+                </div>
+                <p className="text-xs text-rose-700 dark:text-rose-400 leading-relaxed">
+                  Akun ini dikunci karena terlalu banyak percobaan masuk yang gagal. Silakan hubungi Admin Operasional untuk membuka kunci akun Anda.
+                </p>
+              </div>
+            ) : (
+              <form action={handleLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="login-email" className="block text-xs font-semibold text-body">
+                    Email Karyawan
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      required
+                      placeholder="nama@perusahaan.com"
+                      disabled={loading || loginSuccess || !!lockUntil || isLocked}
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint disabled:opacity-50 disabled:bg-muted-surface"
+                    />
+                  </div>
+                </div>
 
+                <div className="space-y-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-semibold text-body">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                      placeholder="Masukkan password Anda"
+                      disabled={loading || loginSuccess || !!lockUntil || isLocked}
+                      className="w-full pl-10 pr-11 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint disabled:opacity-50 disabled:bg-muted-surface"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      disabled={loading || loginSuccess || !!lockUntil || isLocked}
+                      aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors disabled:opacity-40"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={loading || loginSuccess || !!lockUntil || isLocked}
+                    className="w-full py-2.5 px-5 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] active:scale-[0.99] text-white font-semibold text-sm rounded-lg transition-all flex justify-center items-center gap-2 disabled:bg-line disabled:text-faint disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Memverifikasi...
+                      </>
+                    ) : lockUntil ? (
+                      <span className="tabular-nums">Terkunci ({countdown})</span>
+                    ) : (
+                      <>
+                        Masuk ke Portal <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="mt-6 pt-5 border-t border-line flex items-start gap-2.5 text-xs text-muted leading-relaxed">
+              <ShieldCheck className="w-4 h-4 text-muted shrink-0 mt-0.5" />
+              <p>
+                Lupa password atau akun terkunci? Silakan hubungi <span className="font-semibold text-body">Admin Operasional</span> untuk reset akses.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* MOBILE FOOTER BRAND */}
+        <div className="lg:hidden">
+          <VandizaBrand />
+        </div>
+        <div className="hidden lg:flex items-center justify-between text-[11px] text-muted">
+          <span>Sesi terenkripsi · Akses khusus karyawan</span>
+          <span>v2.0</span>
+        </div>
+      </main>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import LogoutButton from '@/app/components/LogoutButton';
 import VandizaBrand from '@/app/components/VandizaBrand';
+import ThemeToggle from '@/app/components/ThemeToggle';
 
 import {
   LayoutDashboard,
@@ -18,9 +19,8 @@ import {
   Receipt,
   Crown,
   MonitorDot,
-  User,
   ChevronDown,
-  UserCircle
+  UserCircle,
 } from 'lucide-react';
 
 export default function AdminClientLayout({
@@ -54,19 +54,19 @@ export default function AdminClientLayout({
 
   // Menu Standar (Untuk ADMIN & SUPER_ADMIN) — Profil dipindah ke Header Dropdown
   const baseMenuItems = [
-    { name: 'Dashboard', path: '/admin', icon: <LayoutDashboard /> },
-    { name: 'Approval Bon', path: '/admin/approval', icon: <Clock /> },
-    { name: 'Antrean Cair', path: '/admin/queue', icon: <Landmark /> },
-    { name: 'Staf Lapangan', path: '/admin/technicians', icon: <Wrench /> },
-    { name: 'Laporan', path: '/admin/report', icon: <FileText /> },
+    { name: 'Dashboard', shortName: 'Dashboard', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { name: 'Approval Bon', shortName: 'Approval', path: '/admin/approval', icon: <Clock className="w-4 h-4" /> },
+    { name: 'Antrean Cair', shortName: 'Antrean', path: '/admin/queue', icon: <Landmark className="w-4 h-4" /> },
+    { name: 'Staf Lapangan', shortName: 'Teknisi', path: '/admin/technicians', icon: <Wrench className="w-4 h-4" /> },
+    { name: 'Laporan', shortName: 'Laporan', path: '/admin/report', icon: <FileText className="w-4 h-4" /> },
   ];
 
   // Menu Khusus (Hanya untuk SUPER_ADMIN)
   const superAdminMenuItems = [
-    { name: 'Manajemen User', path: '/admin/users', icon: <ShieldCheck /> },
-    { name: 'Kategori Biaya', path: '/admin/categories', icon: <Folder /> },
-    { name: 'Manajemen Saldo', path: '/admin/ledger', icon: <Wallet /> },
-    { name: 'Kelola Bon', path: '/admin/manage', icon: <Receipt /> },
+    { name: 'Manajemen User', shortName: 'Users', path: '/admin/users', icon: <ShieldCheck className="w-4 h-4" /> },
+    { name: 'Kategori Biaya', shortName: 'Kategori', path: '/admin/categories', icon: <Folder className="w-4 h-4" /> },
+    { name: 'Manajemen Saldo', shortName: 'Saldo', path: '/admin/ledger', icon: <Wallet className="w-4 h-4" /> },
+    { name: 'Kelola Bon', shortName: 'Kelola', path: '/admin/manage', icon: <Receipt className="w-4 h-4" /> },
   ];
 
   // Gabungkan menu jika rolenya SUPER_ADMIN
@@ -83,41 +83,44 @@ export default function AdminClientLayout({
     .slice(0, 2);
 
   return (
-    // DARK THEME: Latar belakang utama menggunakan slate-900
-    <div className="min-h-screen bg-transparent flex font-sans selection:bg-indigo-500/30 selection:text-indigo-200">
+    <div className="min-h-screen bg-canvas text-ink flex font-sans selection:bg-ink selection:text-canvas">
 
-      {/* SIDEBAR (Desktop) - DARK THEME */}
-      <aside className="hidden md:flex flex-col w-72 bg-black/40 backdrop-blur-3xl border-r border-white/5 shadow-[4px_0_24px_rgba(0,0,0,0.5)] z-20 sticky top-0 h-screen">
+      {/* SIDEBAR (Desktop) */}
+      <aside className="hidden md:flex flex-col w-64 bg-surface border-r border-line z-20 sticky top-0 h-screen">
 
         {/* LOGO AREA */}
-        <div className="p-6 border-b border-slate-800/60 flex items-center gap-3">
-          <div className={`p-2.5 rounded-xl shadow-lg ${userRole === 'SUPER_ADMIN' ? 'bg-gradient-to-br from-rose-500 to-orange-600 shadow-rose-900/50' : 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-900/50'}`}>
-            <span className="text-white leading-none flex items-center justify-center w-6 h-6">
-              {userRole === 'SUPER_ADMIN' ? <Crown className="w-5 h-5" /> : <MonitorDot className="w-5 h-5" />}
-            </span>
+        <div className="px-5 py-4 border-b border-line flex items-center gap-3">
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+            userRole === 'SUPER_ADMIN' ? 'bg-rose-700 text-white' : 'bg-ink text-canvas'
+          }`}>
+            {userRole === 'SUPER_ADMIN' ? <Crown className="w-4 h-4" /> : <MonitorDot className="w-4 h-4" />}
           </div>
-          <div>
-            <h1 className="text-xl font-black text-white tracking-tight leading-none">
-              {userRole === 'SUPER_ADMIN' ? 'Super' : 'Admin'}<span className={userRole === 'SUPER_ADMIN' ? 'text-rose-500' : 'text-indigo-400'}>Panel</span>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-ink tracking-tight leading-none truncate">
+              {userRole === 'SUPER_ADMIN' ? 'Super' : 'Admin'}
+              <span className={userRole === 'SUPER_ADMIN' ? 'text-rose-700 dark:text-rose-400' : 'text-muted'}>Panel</span>
             </h1>
-            <p className="text-[10px] uppercase font-bold text-slate-500 mt-1 tracking-wider">Sistem Operasional</p>
+            <p className="text-[11px] font-medium text-muted mt-1 tracking-tight">Sistem Operasional</p>
           </div>
         </div>
 
         {/* NAVIGATION AREA */}
-        <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto custom-scrollbar">
-          <p className="px-3 text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 mt-2">Menu Utama</p>
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto custom-scrollbar">
+          <p className="px-3 text-[11px] font-semibold text-muted uppercase tracking-wider mb-2 mt-2">Menu Utama</p>
 
           {baseMenuItems.map((item) => {
             const isActive = pathname === item.path;
             return (
               <Link key={item.path} href={item.path}>
-                <div className={`flex items-center gap-3 px-4 py-3 rounded-2xl font-bold transition-all duration-200 ${isActive
-                  ? 'bg-indigo-500/10 text-indigo-400 shadow-sm border border-indigo-500/20'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-indigo-300 border border-transparent'
-                  }`}>
-                  <span className={`flex items-center justify-center w-5 h-5 ${!isActive && 'opacity-70'}`}>{item.icon}</span>
-                  <span className="text-sm">{item.name}</span>
+                <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                  isActive
+                    ? 'bg-muted-surface text-ink font-semibold border border-line'
+                    : 'text-body font-medium hover:bg-subtle hover:text-ink border border-transparent'
+                }`}>
+                  <span className={`flex items-center justify-center ${isActive ? 'text-ink' : 'text-muted'}`}>
+                    {item.icon}
+                  </span>
+                  <span>{item.name}</span>
                 </div>
               </Link>
             );
@@ -126,18 +129,21 @@ export default function AdminClientLayout({
           {/* Render Menu Tambahan jika Super Admin */}
           {userRole === 'SUPER_ADMIN' && (
             <>
-              <div className="h-px bg-white/5 my-5 mx-2"></div>
-              <p className="px-3 text-[10px] font-black text-rose-500/80 uppercase tracking-widest mb-3">Super Admin Zone</p>
+              <div className="h-px bg-line my-4 mx-2" />
+              <p className="px-3 text-[11px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wider mb-2">Super Admin</p>
               {superAdminMenuItems.map((item) => {
                 const isActive = pathname === item.path;
                 return (
                   <Link key={item.path} href={item.path}>
-                    <div className={`flex items-center gap-3 px-4 py-3 rounded-2xl font-bold transition-all duration-200 ${isActive
-                      ? 'bg-rose-500/10 text-rose-400 shadow-sm border border-rose-500/20'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-rose-300 border border-transparent'
-                      }`}>
-                      <span className={`flex items-center justify-center w-5 h-5 ${!isActive && 'opacity-70'}`}>{item.icon}</span>
-                      <span className="text-sm">{item.name}</span>
+                    <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                      isActive
+                        ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 font-semibold border border-rose-200 dark:border-rose-800/70'
+                        : 'text-body font-medium hover:bg-subtle hover:text-ink border border-transparent'
+                    }`}>
+                      <span className={`flex items-center justify-center ${isActive ? 'text-rose-700 dark:text-rose-400' : 'text-muted'}`}>
+                        {item.icon}
+                      </span>
+                      <span>{item.name}</span>
                     </div>
                   </Link>
                 );
@@ -154,97 +160,97 @@ export default function AdminClientLayout({
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* HEADER — DESKTOP & MOBILE */}
-        <header className="bg-black/20 backdrop-blur-2xl border-b border-white/5 sticky top-0 z-30 px-4 sm:px-6 py-3 flex justify-between items-center shadow-lg">
+        <header className="bg-surface border-b border-line sticky top-0 z-30 px-4 sm:px-6 py-3 flex justify-between items-center">
           {/* Kiri: Logo (Mobile Only) */}
-          <div className="flex items-center gap-2 md:hidden text-white">
-            <span className="flex items-center justify-center w-6 h-6">{userRole === 'SUPER_ADMIN' ? <Crown className="w-5 h-5" /> : <MonitorDot className="w-5 h-5" />}</span>
-            <h1 className="font-black text-white text-lg">
-              {userRole === 'SUPER_ADMIN' ? 'Super' : 'Admin'}<span className={userRole === 'SUPER_ADMIN' ? 'text-rose-500' : 'text-indigo-400'}>Panel</span>
+          <div className="flex items-center gap-2.5 md:hidden">
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+              userRole === 'SUPER_ADMIN' ? 'bg-rose-700 text-white' : 'bg-ink text-canvas'
+            }`}>
+              {userRole === 'SUPER_ADMIN' ? <Crown className="w-4 h-4" /> : <MonitorDot className="w-4 h-4" />}
+            </div>
+            <h1 className="font-bold text-ink text-base tracking-tight">
+              {userRole === 'SUPER_ADMIN' ? 'Super' : 'Admin'}
+              <span className={userRole === 'SUPER_ADMIN' ? 'text-rose-700 dark:text-rose-400' : 'text-muted'}>Panel</span>
             </h1>
           </div>
 
           {/* Kiri: Label (Desktop Only) */}
           <div className="hidden md:flex items-center gap-2">
-            <p className="text-sm font-bold text-slate-400 tracking-wide">Sistem Operasional</p>
+            <p className="text-xs font-medium text-muted">Portal Administrasi Operasional</p>
           </div>
 
-          {/* Kanan: User Dropdown */}
-          <div className="relative" ref={dropdownRef}>
+          {/* Kanan: Theme Toggle & User Dropdown */}
+          <div className="flex items-center gap-2.5">
+            <ThemeToggle />
+            <div className="relative" ref={dropdownRef}>
             <button
+              type="button"
               onClick={() => setDropdownOpen(!dropdownOpen)}
-              className={`flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-xl transition-all duration-200 border ${
+              className={`flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-lg transition-colors border ${
                 dropdownOpen
-                  ? 'bg-indigo-500/10 border-indigo-500/30 shadow-md'
-                  : 'bg-black/20 border-white/5 hover:bg-white/5 hover:border-white/10'
+                  ? 'bg-muted-surface border-line-strong'
+                  : 'bg-surface border-line hover:bg-subtle hover:border-line-strong'
               }`}
             >
-              {/* Nama User */}
-              <span className="text-sm font-bold text-slate-300 hidden sm:block">{userName}</span>
+              <span className="text-sm font-semibold text-ink hidden sm:block">{userName}</span>
 
-              {/* Avatar */}
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shadow-md transition-all duration-200 ${
-                userRole === 'SUPER_ADMIN'
-                  ? 'bg-gradient-to-br from-rose-500 to-orange-500 shadow-rose-900/40'
-                  : 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-900/40'
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                userRole === 'SUPER_ADMIN' ? 'bg-rose-700 text-white' : 'bg-ink text-canvas'
               }`}>
                 {initials}
               </div>
 
-              {/* Chevron */}
-              <svg
-                className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`}
-                fill="none" stroke="currentColor" viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-              </svg>
+              <ChevronDown
+                className={`w-4 h-4 text-muted transition-transform duration-150 ${dropdownOpen ? 'rotate-180' : ''}`}
+              />
             </button>
 
             {/* DROPDOWN MENU */}
             {dropdownOpen && (
-              <div className="absolute right-0 mt-2 w-52 bg-slate-900/80 backdrop-blur-3xl border border-white/10 rounded-2xl shadow-2xl shadow-black/50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-50">
-                {/* User Info Header */}
-                <div className="px-4 py-3 border-b border-slate-800">
-                  <p className="text-sm font-bold text-white truncate">{userName}</p>
-                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mt-0.5">
-                    {userRole === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin'}
+              <div className="absolute right-0 mt-2 w-56 bg-surface border border-line rounded-xl shadow-[0_10px_30px_rgba(20,20,19,0.08)] overflow-hidden z-50">
+                <div className="px-4 py-3 border-b border-line bg-subtle">
+                  <p className="text-sm font-semibold text-ink truncate">{userName}</p>
+                  <p className="text-[11px] font-medium text-muted mt-0.5">
+                    {userRole === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin Operasional'}
                   </p>
                 </div>
 
-                {/* Menu Items */}
-                <div className="p-1.5">
+                <div className="p-1.5 space-y-1">
                   <Link href="/profile" onClick={() => setDropdownOpen(false)}>
-                    <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-400 hover:bg-indigo-500/10 hover:text-indigo-400 transition-all duration-150 cursor-pointer">
+                    <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-body hover:bg-muted-surface hover:text-ink transition-colors cursor-pointer">
                       <UserCircle className="w-4 h-4" />
-                      <span className="text-sm font-bold">Profile Saya</span>
+                      <span className="text-sm font-medium">Profil Saya</span>
                     </div>
                   </Link>
 
-                  <div className="h-px bg-slate-800 mx-2 my-1" />
+                  <div className="h-px bg-line mx-2 my-1" />
 
-                  <div className="px-1.5 py-1">
+                  <div className="px-1 py-0.5">
                     <LogoutButton />
                   </div>
                 </div>
               </div>
             )}
           </div>
+          </div>
         </header>
 
-        {/* BOTTOM NAVIGATION MOBILE - DARK THEME */}
-        <nav className="md:hidden fixed bottom-0 left-0 w-full bg-black/40 backdrop-blur-3xl border-t border-white/5 z-30 flex justify-start items-center p-2 pb-safe shadow-[0_-4px_24px_rgba(0,0,0,0.5)] overflow-x-auto gap-2 px-4">
+        {/* BOTTOM NAVIGATION MOBILE */}
+        <nav className="md:hidden fixed bottom-0 left-0 w-full bg-surface border-t border-line z-30 flex justify-start items-center py-1.5 pb-safe overflow-x-auto gap-1 px-2">
           {menuItems.map((item) => {
             const isActive = pathname === item.path;
             const isSuperMenu = superAdminMenuItems.some(m => m.path === item.path);
 
             return (
-              <Link key={item.path} href={item.path} className="flex-shrink-0 min-w-[72px]">
-                <div className="flex flex-col items-center justify-center py-2">
-                  <span className={`flex items-center justify-center w-5 h-5 mb-1 ${!isActive && 'opacity-50'}`}>{item.icon}</span>
-                  <span className={`text-[9px] font-bold ${isActive
-                    ? (isSuperMenu ? 'text-rose-400' : 'text-indigo-400')
-                    : 'text-slate-500'
-                    }`}>
-                    {item.name.split(' ')[0]}
+              <Link key={item.path} href={item.path} className="flex-shrink-0 min-w-[68px]">
+                <div className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors ${
+                  isActive
+                    ? (isSuperMenu ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300' : 'bg-muted-surface text-ink')
+                    : 'text-muted'
+                }`}>
+                  <span className="flex items-center justify-center mb-1">{item.icon}</span>
+                  <span className={`text-[10px] leading-none ${isActive ? 'font-semibold' : 'font-medium'}`}>
+                    {item.shortName}
                   </span>
                 </div>
               </Link>
@@ -252,8 +258,10 @@ export default function AdminClientLayout({
           })}
         </nav>
 
-        <main className="flex-1 p-4 sm:p-8 pb-24 md:pb-8 overflow-x-hidden text-slate-300">
-          {children}
+        <main className="flex-1 p-4 sm:p-8 pb-24 md:pb-8 overflow-x-hidden text-ink">
+          <div className="max-w-7xl mx-auto">
+            {children}
+          </div>
         </main>
       </div>
     </div>

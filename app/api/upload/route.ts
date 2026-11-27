@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
       onUploadCompleted: async ({ blob, tokenPayload }) => {
         // Opsional: Log saat file berhasil masuk ke Vercel Blob
-        console.log(`✅ Upload sukses: ${blob.url} oleh User ID:`, JSON.parse(tokenPayload || '{}').userId);
+        console.log(`[OK] Upload sukses: ${blob.url} oleh User ID:`, JSON.parse(tokenPayload || '{}').userId);
       },
     });
 

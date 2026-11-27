@@ -139,6 +139,7 @@ export async function topUpLedger(formData: FormData) {
 export async function payoutTechnician(formData: FormData) {
   const technicianId = formData.get('technicianId') as string;
   const expenseIdsStr = formData.get('expenseIds') as string;
+  const paymentReference = ((formData.get('paymentReference') as string | null) || '').trim() || null;
 
   try {
     const session = await getVerifiedSession();
@@ -210,12 +211,13 @@ export async function payoutTechnician(formData: FormData) {
 
       // e. Potong Buku Kas
       const newBalance = currentBalance - totalPayout;
+      const refSuffix = paymentReference ? ` [Ref: ${paymentReference}]` : '';
       await tx.operationalLedger.create({
         data: {
           type: TransactionType.DISBURSEMENT,
           amount: totalPayout,
           balance: newBalance,
-          description: `Pencairan gabungan (${approvedExpenses.length} Bon) untuk Teknisi`,
+          description: `Pencairan gabungan (${approvedExpenses.length} Bon) untuk Teknisi${refSuffix}`,
           createdBy: adminUser.id, 
           payoutBatchId: payoutBatch.id
         }
@@ -228,7 +230,8 @@ export async function payoutTechnician(formData: FormData) {
         data: {
           status: ExpenseStatus.PAID,
           paidAt: new Date(),
-          payoutBatchId: payoutBatch.id
+          payoutBatchId: payoutBatch.id,
+          ...(paymentReference ? { paymentReference } : {})
         }
       });
 
@@ -344,13 +347,47 @@ export async function resetTechnicianPassword(formData: FormData) {
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await prisma.user.update({
       where: { id },
-      data: { password: hashedPassword }
+      data: {
+        password: hashedPassword,
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        isLocked: false,
+      }
     });
 
     revalidatePath('/admin/technicians');
-    return { success: true, message: 'Technician password reset successfully' };
+    revalidatePath('/admin/users');
+    return { success: true, message: 'Password teknisi berhasil direset dan kunci akun dibuka.' };
   } catch (error) {
     console.error('Error resetting technician password:', error);
     return { success: false, message: 'Failed to reset technician password' };
+  }
+}
+
+export async function unlockTechnicianAccount(formData: FormData) {
+  const id = formData.get('id') as string;
+  if (!id) return { success: false, message: 'ID teknisi tidak valid.' };
+
+  try {
+    const session = await getVerifiedSession();
+    if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
+      return { success: false, message: 'Unauthorized access.' };
+    }
+
+    await prisma.user.update({
+      where: { id },
+      data: {
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        isLocked: false,
+      }
+    });
+
+    revalidatePath('/admin/technicians');
+    revalidatePath('/admin/users');
+    return { success: true, message: 'Akun teknisi berhasil dibuka kembali!' };
+  } catch (error) {
+    console.error('Error unlocking technician account:', error);
+    return { success: false, message: 'Gagal membuka kunci akun teknisi.' };
   }
 }

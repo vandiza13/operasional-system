@@ -48,7 +48,7 @@ export async function checkDatabaseStatus() {
 
 
 /**
- * POST /api/reset - Hapus SEMUA data di database (⚠️ DANGEROUS!)
+ * POST /api/reset - Hapus SEMUA data di database (DANGEROUS)
  * PROTECTED: Only SUPER_ADMIN can access.
  */
 export async function completeDeleteAllData() {
@@ -78,7 +78,7 @@ export async function completeDeleteAllData() {
 
     return {
       success: true,
-      message: `✅ Database berhasil dihapus total!\nHapus user: ${userCount.count}\nHapus expense: ${expenseCount.count}\nHapus attachment: ${attachmentCount.count}\nHapus kategori: ${categoryCount.count}\nHapus ledger: ${ledgerCount.count}\nHapus payout: ${payoutCount.count}`,
+      message: `Database berhasil dihapus total!\nHapus user: ${userCount.count}\nHapus expense: ${expenseCount.count}\nHapus attachment: ${attachmentCount.count}\nHapus kategori: ${categoryCount.count}\nHapus ledger: ${ledgerCount.count}\nHapus payout: ${payoutCount.count}`,
       deletedRecords: {
         users: userCount.count,
         expenses: expenseCount.count,

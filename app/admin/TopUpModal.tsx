@@ -1,92 +1,129 @@
 'use client'
 
 import { useState } from 'react';
+import toast from 'react-hot-toast';
 import { topUpLedger } from '@/app/actions/admin';
-import { Plus, Landmark } from 'lucide-react';
+import { Plus, Landmark, X } from 'lucide-react';
+import ModalPortal from '@/app/components/ModalPortal';
+import { formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
 
 export default function TopUpModal() {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [amount, setAmount] = useState('');
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setIsLoading(true);
+    if (!amount || Number(amount) <= 0) {
+      toast.error('Nominal harus lebih dari Rp 0');
+      return;
+    }
 
+    setIsLoading(true);
     const formData = new FormData(e.currentTarget);
+    formData.set('amount', amount);
     const res = await topUpLedger(formData);
 
     if (res.success) {
-      alert('✅ ' + res.message);
+      toast.success(res.message);
+      setAmount('');
       setIsOpen(false);
     } else {
-      alert('❌ Gagal: ' + res.message);
+      toast.error(res.message);
     }
     setIsLoading(false);
   }
 
   return (
     <>
-      <button 
+      <button
+        type="button"
         onClick={() => setIsOpen(true)}
-        className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-indigo-900/50 transition-all active:scale-95 flex items-center gap-2"
+        className="bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2"
       >
         <Plus className="w-4 h-4" /> Catat Dana Masuk
       </button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl p-6 w-full max-w-md shadow-2xl relative">
-            <h3 className="text-xl font-black text-white mb-2 flex items-center gap-2">
-              <Landmark className="w-6 h-6 text-indigo-400" /> Top-Up Saldo Kas
-            </h3>
-            <p className="text-sm text-slate-400 mb-6">Masukkan nominal dana yang diterima dari Pusat untuk operasional.</p>
-            
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wide">Nominal (Rp)</label>
-                <input 
-                  type="text" 
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ''); }}
-                  name="amount" 
-                  required 
-                  min="1"
-                  placeholder="Contoh: 10000000"
-                  className="w-full bg-slate-800 border border-slate-700 text-white px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wide">Keterangan / Sumber Dana</label>
-                <input 
-                  type="text" 
-                  name="description" 
-                  required 
-                  placeholder="Contoh: Dana Operasional Februari"
-                  className="w-full bg-slate-800 border border-slate-700 text-white px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
-                />
+        <ModalPortal onClose={isLoading ? undefined : () => setIsOpen(false)}>
+          <div
+            onClick={() => { if (!isLoading) setIsOpen(false); }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-surface border border-line rounded-2xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-[0_20px_50px_rgba(20,20,19,0.16)] relative"
+            >
+              <div className="flex items-start justify-between gap-3 mb-5">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink">
+                    <Landmark className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-ink">Top-Up Saldo Kas</h3>
+                    <p className="text-xs text-muted mt-0.5">Catat dana operasional masuk dari pusat.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => setIsOpen(false)}
+                  className="p-1.5 text-muted hover:text-ink hover:bg-muted-surface rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="flex gap-3 pt-4">
-                <button 
-                  type="button" 
-                  onClick={() => setIsOpen(false)}
-                  className="flex-1 bg-slate-800 hover:bg-slate-700 text-white px-4 py-3 rounded-xl text-sm font-bold transition-colors"
-                >
-                  Batal
-                </button>
-                <button 
-                  type="submit" 
-                  disabled={isLoading}
-                  className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-3 rounded-xl text-sm font-bold shadow-lg shadow-indigo-900/50 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isLoading ? 'Menyimpan...' : 'Simpan Saldo'}
-                </button>
-              </div>
-            </form>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-body mb-1.5">Nominal (Rp)</label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted font-semibold text-sm">Rp</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formatThousandsID(amount)}
+                      onChange={(e) => setAmount(parseDigitsOnly(e.target.value))}
+                      name="amount"
+                      required
+                      placeholder="10.000.000"
+                      className="w-full bg-surface border border-line-strong text-ink pl-10 pr-4 py-2.5 rounded-lg focus:outline-none focus:border-ink focus:ring-2 focus:ring-ink/10 font-semibold tabular-nums placeholder:text-faint"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-body mb-1.5">Keterangan / Sumber Dana</label>
+                  <input
+                    type="text"
+                    name="description"
+                    required
+                    placeholder="Contoh: Dana Operasional Februari"
+                    className="w-full bg-surface border border-line-strong text-ink px-3.5 py-2.5 rounded-lg focus:outline-none focus:border-ink focus:ring-2 focus:ring-ink/10 text-sm placeholder:text-faint"
+                  />
+                </div>
+
+                <div className="flex gap-2.5 pt-3 border-t border-line">
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => setIsOpen(false)}
+                    className="flex-1 bg-surface hover:bg-muted-surface text-ink border border-line-strong px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="flex-1 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isLoading ? 'Menyimpan...' : 'Simpan Saldo'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </>
   );

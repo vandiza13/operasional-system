@@ -55,7 +55,7 @@ export async function getAllUsers() {
  */
 export async function resetAndReseedUsers() {
   try {
-    // 🛡️ KEAMANAN KRITIKAL: Pastikan hanya SUPER_ADMIN terverifikasi yang bisa melakukan reset data
+    // KEAMANAN KRITIKAL: Pastikan hanya SUPER_ADMIN terverifikasi yang bisa melakukan reset data
     const session = await getVerifiedSession();
     if (!session || session.userRole !== 'SUPER_ADMIN') {
       return { success: false, message: 'Akses ditolak. Hanya Super Admin terverifikasi yang diizinkan.' };
@@ -239,14 +239,54 @@ export async function resetUserPassword(formData: FormData) {
 
     await prisma.user.update({
       where: { id },
-      data: { password: hashedPassword }
+      data: {
+        password: hashedPassword,
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        isLocked: false,
+      }
     });
 
     revalidatePath('/admin/users');
-    return { success: true, message: 'Password reset successfully!' };
+    revalidatePath('/admin/technicians');
+    return { success: true, message: 'Password berhasil direset dan kunci akun dibuka!' };
   } catch (error) {
     console.error('Error resetting password:', error);
     return { success: false, message: 'Failed to reset password' };
+  }
+}
+
+/**
+ * Unlock user account (reset failed attempts & lock flags)
+ */
+export async function unlockUserAccount(formData: FormData) {
+  const id = formData.get('id') as string;
+
+  if (!id) {
+    return { success: false, message: 'User ID tidak valid!' };
+  }
+
+  try {
+    const session = await getVerifiedSession();
+    if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
+      return { success: false, message: 'Unauthorized access.' };
+    }
+
+    await prisma.user.update({
+      where: { id },
+      data: {
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        isLocked: false,
+      }
+    });
+
+    revalidatePath('/admin/users');
+    revalidatePath('/admin/technicians');
+    return { success: true, message: 'Akun pengguna berhasil dibuka kembali!' };
+  } catch (error) {
+    console.error('Error unlocking user:', error);
+    return { success: false, message: 'Gagal membuka kunci akun pengguna.' };
   }
 }
 

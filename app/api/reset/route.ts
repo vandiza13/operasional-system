@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           success: false,
-          message: '⚠️ Confirmation required!',
+          message: 'Confirmation required!',
           instruction: 'Send POST with { "confirm": "WIPE_ALL_DATA" } to delete all data'
         },
         { status: 400 }

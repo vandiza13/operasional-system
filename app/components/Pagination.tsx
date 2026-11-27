@@ -1,13 +1,13 @@
 'use client'
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function Pagination({ totalPages }: { totalPages: number }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  
-  // Ambil halaman saat ini dari URL (default: 1)
+
   const currentPage = Number(searchParams.get('page')) || 1;
 
   const createPageURL = (pageNumber: number | string) => {
@@ -20,30 +20,30 @@ export default function Pagination({ totalPages }: { totalPages: number }) {
     router.push(createPageURL(page));
   };
 
-  if (totalPages <= 1) return null; // Sembunyikan jika cuma 1 halaman
+  if (totalPages <= 1) return null;
 
   return (
-    <div className="flex items-center justify-center gap-4 mt-6">
-      {/* Tombol Previous */}
+    <div className="flex items-center justify-center gap-3 mt-6">
       <button
+        type="button"
         onClick={() => handlePageChange(currentPage - 1)}
         disabled={currentPage <= 1}
-        className="px-4 py-2 bg-slate-800 border border-slate-700 rounded-xl text-sm font-bold text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-2"
+        className="px-3.5 py-2 bg-surface border border-line rounded-lg text-xs font-semibold text-ink hover:bg-muted-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
       >
-        <span>←</span> Sebelumnya
+        <ChevronLeft className="w-4 h-4" /> Sebelumnya
       </button>
 
-      <span className="text-sm font-bold text-slate-400">
-        Halaman <span className="text-white">{currentPage}</span> dari <span className="text-white">{totalPages}</span>
+      <span className="text-xs font-medium text-muted tabular-nums">
+        Halaman <strong className="text-ink">{currentPage}</strong> dari <strong className="text-ink">{totalPages}</strong>
       </span>
 
-      {/* Tombol Next */}
       <button
+        type="button"
         onClick={() => handlePageChange(currentPage + 1)}
         disabled={currentPage >= totalPages}
-        className="px-4 py-2 bg-slate-800 border border-slate-700 rounded-xl text-sm font-bold text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-2"
+        className="px-3.5 py-2 bg-surface border border-line rounded-lg text-xs font-semibold text-ink hover:bg-muted-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
       >
-        Selanjutnya <span>→</span>
+        Selanjutnya <ChevronRight className="w-4 h-4" />
       </button>
     </div>
   );

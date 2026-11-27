@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F7F7F5">
   <title>Offline - OPS Reimbursement</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -12,72 +13,86 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 50%, #3b82f6 100%);
-      color: #ffffff;
+      background: #F7F7F5;
+      color: #141413;
       padding: 20px;
     }
-    .container {
+    .card {
       text-align: center;
-      max-width: 400px;
+      max-width: 390px;
+      width: 100%;
+      background: #FFFFFF;
+      border: 1px solid #E6E6E0;
+      border-radius: 16px;
+      padding: 36px 28px;
+      box-shadow: 0 2px 8px rgba(20, 20, 19, 0.04);
     }
-    .icon {
-      font-size: 80px;
-      margin-bottom: 24px;
-      animation: pulse 2s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.7; transform: scale(0.95); }
+    .icon-wrap {
+      width: 60px;
+      height: 60px;
+      margin: 0 auto 20px;
+      border-radius: 12px;
+      background: #F2F2EE;
+      border: 1px solid #E6E6E0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #141413;
     }
     h1 {
-      font-size: 24px;
+      font-size: 20px;
       font-weight: 700;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
+      letter-spacing: -0.02em;
     }
     p {
-      font-size: 16px;
-      opacity: 0.85;
+      font-size: 14px;
+      color: #6E6E68;
       line-height: 1.6;
-      margin-bottom: 32px;
+      margin-bottom: 24px;
     }
     .retry-btn {
-      display: inline-block;
-      padding: 14px 32px;
-      background: rgba(255,255,255,0.15);
-      border: 2px solid rgba(255,255,255,0.4);
-      border-radius: 12px;
-      color: #ffffff;
-      font-size: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px 20px;
+      background: #141413;
+      border: 1px solid #141413;
+      border-radius: 10px;
+      color: #FFFFFF;
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
-      transition: all 0.3s ease;
-      backdrop-filter: blur(10px);
+      transition: background 0.15s ease;
     }
-    .retry-btn:hover {
-      background: rgba(255,255,255,0.25);
-      border-color: rgba(255,255,255,0.6);
-      transform: translateY(-2px);
-      box-shadow: 0 8px 25px rgba(0,0,0,0.2);
-    }
-    .retry-btn:active {
-      transform: translateY(0);
-    }
+    .retry-btn:hover { background: #2A2A27; }
     .brand {
-      margin-top: 48px;
-      font-size: 13px;
-      opacity: 0.5;
-      font-weight: 500;
-      letter-spacing: 1px;
+      margin-top: 24px;
+      font-size: 11px;
+      color: #8A8A82;
+      font-weight: 600;
+      letter-spacing: 0.12em;
       text-transform: uppercase;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="icon">📡</div>
+  <div class="card">
+    <div class="icon-wrap">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="2" x2="22" y1="2" y2="22"/>
+        <path d="M8.5 16.5a5 5 0 0 1 7 0"/>
+        <path d="M2 8.82a15 15 0 0 1 4.17-2.65"/>
+        <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/>
+        <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/>
+        <path d="M5 13a10 10 0 0 1 5.24-2.76"/>
+        <line x1="12" x2="12.01" y1="20" y2="20"/>
+      </svg>
+    </div>
     <h1>Anda Sedang Offline</h1>
-    <p>Tidak dapat terhubung ke server. Periksa koneksi internet Anda dan coba lagi.</p>
+    <p>Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba muat ulang.</p>
     <a href="/" class="retry-btn" onclick="window.location.reload(); return false;">
       Coba Lagi
     </a>

@@ -2,17 +2,16 @@ import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import bcrypt from 'bcryptjs';
 import UsersTable from '@/app/components/UsersTable';
-import { editUser, resetUserPassword, deleteUser } from '@/app/actions/user';
-import { Crown, Plus } from 'lucide-react';
+import AddUserForm from '@/app/components/AddUserForm';
+import { editUser, resetUserPassword, deleteUser, unlockUserAccount } from '@/app/actions/user';
+import { getVerifiedSession } from '@/lib/session';
+import { ShieldCheck } from 'lucide-react';
 
-// WAJIB: Agar Next.js selalu menarik data terbaru (tidak di-cache)
 export const dynamic = 'force-dynamic';
 
 export default async function UsersManagementPage() {
-  // Protected accounts that cannot be deleted - loaded from environment variables
   const PROTECTED_EMAILS = process.env.PROTECTED_ADMIN_EMAILS?.split(',') || [];
 
-  // Ambil semua user, urutkan berdasarkan Role (Super Admin paling atas)
   const users = await prisma.user.findMany({
     orderBy: [
       { role: 'desc' },
@@ -20,20 +19,30 @@ export default async function UsersManagementPage() {
     ]
   });
 
-  // Server Action untuk menambah Admin/Super Admin
-  async function addSystemUser(formData: FormData) {
+  async function addSystemUser(formData: FormData): Promise<{ success: boolean; message: string }> {
     'use server'
-    const name = formData.get('name') as string;
-    const email = formData.get('email') as string;
+    const session = await getVerifiedSession();
+    if (!session || session.userRole !== 'SUPER_ADMIN') {
+      return { success: false, message: 'Akses ditolak. Hanya Super Admin yang dapat menambah user sistem.' };
+    }
+
+    const name = (formData.get('name') as string)?.trim();
+    const email = (formData.get('email') as string)?.trim();
     const password = formData.get('password') as string;
     const role = formData.get('role') as string;
 
-    if (!name || !email || !password || !role) return;
+    if (!name || !email || !password || !role) {
+      return { success: false, message: 'Semua kolom wajib diisi!' };
+    }
+    if (password.length < 6) {
+      return { success: false, message: 'Password minimal 6 karakter!' };
+    }
 
     try {
-      // Cek email ganda
       const existing = await prisma.user.findUnique({ where: { email } });
-      if (existing) return;
+      if (existing) {
+        return { success: false, message: `Email ${email} sudah terdaftar di sistem!` };
+      }
 
       const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -42,8 +51,10 @@ export default async function UsersManagementPage() {
       });
 
       revalidatePath('/admin/users');
+      return { success: true, message: `Akun ${name} berhasil dibuat!` };
     } catch (error) {
       console.error('Gagal membuat user:', error);
+      return { success: false, message: 'Terjadi kesalahan sistem saat membuat akun.' };
     }
   }
 
@@ -68,86 +79,36 @@ export default async function UsersManagementPage() {
     return result;
   }
 
+  async function handleUnlockUser(formData: FormData) {
+    'use server'
+    const result = await unlockUserAccount(formData);
+    revalidatePath('/admin/users');
+    return result;
+  }
+
   return (
     <div className="space-y-6">
 
-      {/* HEADER PAGE (DARK MODE - VIP THEME) */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800/60 pb-6">
+      {/* HEADER PAGE */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-3">
-            <Crown className="w-8 h-8 text-rose-400" /> User Access Management
+          <h2 className="text-2xl font-bold text-ink tracking-tight flex items-center gap-2.5">
+            <ShieldCheck className="w-6 h-6 text-rose-700 dark:text-rose-400" /> Manajemen Akses User
           </h2>
-          <p className="text-sm text-rose-400/80 font-medium mt-1">
-            Super Admin Only Area. Manage Admin registration and Access Rights.
+          <p className="text-sm text-body mt-1">
+            Area khusus Super Admin untuk mengelola pendaftaran Admin dan hak akses akun.
           </p>
         </div>
-        <div className="bg-rose-500/10 text-rose-400 px-4 py-2 rounded-xl text-sm font-bold border border-rose-500/20 shadow-sm flex items-center gap-2">
-          {users.length} Total Users
+        <div className="bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 px-3.5 py-2 rounded-lg text-sm font-semibold border border-rose-200 dark:border-rose-800/70 self-start sm:self-auto tabular-nums">
+          {users.length} Total User
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
         {/* KOLOM KIRI: FORM TAMBAH ADMIN */}
         <div className="lg:col-span-5 2xl:col-span-4">
-          <div className="bg-slate-800/50 p-6 md:p-8 rounded-[2rem] shadow-lg border border-slate-700/50 relative overflow-hidden backdrop-blur-sm sticky top-28">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-rose-500 to-orange-600"></div>
-
-            <h2 className="text-xl font-extrabold text-white mb-1 flex items-center">
-              <span className="bg-rose-500/20 p-2 rounded-xl mr-3 shadow-sm border border-rose-500/20"><Plus className="w-5 h-5 text-rose-400" /></span> Add System User
-            </h2>
-            <p className="text-sm text-slate-400 mb-6 font-medium">Register new Admin or Super Admin.</p>
-
-            <form action={addSystemUser} className="space-y-4">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-400 ml-1">Full Name</label>
-                <input
-                  type="text"
-                  name="name"
-                  required
-                  placeholder="e.g. John Doe"
-                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 text-white text-sm outline-none transition-all"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-400 ml-1">Email Address</label>
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  placeholder="admin@company.com"
-                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 text-white text-sm outline-none transition-all"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-400 ml-1">Password</label>
-                <input
-                  type="password"
-                  name="password"
-                  required
-                  placeholder="••••••••"
-                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 text-white text-sm outline-none transition-all"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-400 ml-1">Access Level (Role)</label>
-                <select name="role" required className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl focus:bg-slate-950 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 text-white text-sm outline-none transition-all">
-                  <option value="ADMIN">Main Admin</option>
-                  <option value="SUPER_ADMIN">Super Admin</option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3.5 px-6 bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white font-bold rounded-xl shadow-lg shadow-rose-900/30 transition-all transform hover:scale-[1.02] active:scale-[0.98] mt-2"
-              >
-                Create User Account
-              </button>
-            </form>
-          </div>
+          <AddUserForm addUserAction={addSystemUser} />
         </div>
 
         {/* KOLOM KANAN: DAFTAR SEMUA USER */}
@@ -157,6 +118,7 @@ export default async function UsersManagementPage() {
             editUserAction={handleEditUser}
             resetPasswordAction={handleResetPassword}
             deleteUserAction={handleDeleteUser}
+            unlockUserAction={handleUnlockUser}
             protectedEmails={PROTECTED_EMAILS}
           />
         </div>

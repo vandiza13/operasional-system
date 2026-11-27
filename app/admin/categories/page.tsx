@@ -12,61 +12,61 @@ export default async function CategoriesPage() {
     orderBy: { createdAt: 'desc' }
   });
 
-  // Wrapper untuk create category dengan revalidate
   async function handleCreateCategory(formData: FormData) {
     'use server'
     const result = await createCategory(formData);
     if (result.success) {
       revalidatePath('/admin/categories');
     }
+    return result;
   }
 
-  // Wrapper untuk update category dengan revalidate
   async function handleUpdateCategory(formData: FormData) {
     'use server'
     const result = await updateCategory(formData);
     if (result.success) {
       revalidatePath('/admin/categories');
     }
+    return result;
   }
 
-  // Wrapper untuk toggle status dengan revalidate
   async function handleToggleStatus(formData: FormData) {
     'use server'
     const result = await toggleCategoryStatus(formData);
     if (result.success) {
       revalidatePath('/admin/categories');
     }
+    return result;
   }
 
-  // Wrapper untuk delete category dengan revalidate
   async function handleDeleteCategory(formData: FormData) {
     'use server'
     const result = await deleteCategory(formData);
     if (result.success) {
       revalidatePath('/admin/categories');
     }
+    return result;
   }
 
   return (
     <div className="space-y-6">
 
       {/* HEADER PAGE */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800/60 pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-3">
-            <Folder className="w-8 h-8 text-indigo-400" /> Manajemen Kategori
+          <h2 className="text-2xl font-bold text-ink tracking-tight flex items-center gap-2.5">
+            <Folder className="w-6 h-6 text-body" /> Manajemen Kategori
           </h2>
-          <p className="text-sm text-slate-400 font-medium mt-1">
+          <p className="text-sm text-body mt-1">
             Kelola kategori pengeluaran untuk sistem reimbursement.
           </p>
         </div>
-        <div className="bg-indigo-500/10 text-indigo-400 px-4 py-2 rounded-xl text-sm font-bold border border-indigo-500/20 shadow-sm flex items-center gap-2">
+        <div className="bg-muted-surface text-ink px-3.5 py-2 rounded-lg text-sm font-semibold border border-line self-start sm:self-auto tabular-nums">
           {categories.length} Kategori
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
         {/* KOLOM KIRI: FORM TAMBAH KATEGORI */}
         <div className="lg:col-span-5 2xl:col-span-4">

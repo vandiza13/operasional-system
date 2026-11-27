@@ -1,6 +1,6 @@
 import prisma from '@/lib/prisma';
 import { getCurrentBalance } from '@/app/actions/admin';
-import QueueListClient from './QueueListClient'; 
+import QueueListClient from './QueueListClient';
 import { Landmark } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -26,16 +26,15 @@ export default async function QueuePage() {
         technicianNik: curr.user?.nik || '-',
         technicianPhone: curr.user?.phone || '-',
         totalAmount: 0,
-        expenses: [] 
+        expenses: []
       };
     }
-    
+
     acc[techId].totalAmount += Number(curr.amount);
 
-    // [PERBAIKAN] Serialisasi (Ubah tipe Decimal Prisma menjadi Number biasa agar Next.js tidak error)
     const serializedExpense = {
-        ...curr,
-        amount: Number(curr.amount)
+      ...curr,
+      amount: Number(curr.amount)
     };
 
     acc[techId].expenses.push(serializedExpense);
@@ -44,47 +43,40 @@ export default async function QueuePage() {
 
   const payoutsArray = Object.values(groupedPayouts);
 
-  const formatRupiah = (angka: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
+  const formatRupiah = (angka: number) =>
+    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
 
   return (
     <div className="space-y-6">
       {/* HEADER PAGE */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-800/60 pb-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-3">
-            <Landmark className="w-8 h-8 text-blue-400" /> Antrean Pencairan Dana
+          <h2 className="text-2xl font-bold text-ink tracking-tight flex items-center gap-2.5">
+            <Landmark className="w-6 h-6 text-blue-700 dark:text-blue-400" /> Antrean Pencairan Dana
           </h2>
-          <p className="text-sm text-slate-400 font-medium mt-1">
-            Pilih dan cairkan bon sesuai ketersediaan kas. Fitur centang otomatis menyesuaikan total bayar.
+          <p className="text-sm text-body mt-1">
+            Pilih dan cairkan bon sesuai ketersediaan kas. Centang bon untuk menyesuaikan total transfer.
           </p>
         </div>
 
-        <div className="flex flex-col items-end gap-2">
-          {/* INDIKATOR SALDO KAS */}
-          <div className="bg-slate-800/80 text-slate-300 px-4 py-2 rounded-xl text-sm font-bold border border-slate-700 shadow-sm flex items-center gap-2">
-            Saldo Kas Operasional:
-            <span className={currentBalance > 0 ? 'text-emerald-400' : 'text-red-400'}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="bg-surface text-body px-3.5 py-2 rounded-lg text-sm font-medium border border-line flex items-center gap-2 tabular-nums">
+            <span>Saldo Kas:</span>
+            <span className={currentBalance > 0 ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-rose-700 dark:text-rose-400 font-bold'}>
               {formatRupiah(currentBalance)}
             </span>
           </div>
 
-          <div className="bg-blue-500/10 text-blue-400 px-4 py-2 rounded-xl text-sm font-bold border border-blue-500/20 shadow-sm flex items-center gap-2">
-            <span className="relative flex h-3 w-3">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
-            </span>
+          <div className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 px-3.5 py-2 rounded-lg text-sm font-semibold border border-blue-200 dark:border-blue-800/70 flex items-center gap-2 tabular-nums">
+            <span className="w-2 h-2 rounded-full bg-blue-600" />
             {payoutsArray.length} Antrean Teknisi
           </div>
         </div>
       </div>
 
-      {/* TABEL ANTREAN KONSOLIDASI (DITANGANI OLEH CLIENT COMPONENT) */}
-      <div className="bg-slate-800/50 rounded-3xl shadow-lg border border-slate-700/50 overflow-hidden relative backdrop-blur-sm">
-        <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-emerald-400 to-teal-600"></div>
-        
-        {/* Serahkan urusan rendering tabel & checkbox ke komponen List */}
+      {/* TABEL ANTREAN KONSOLIDASI */}
+      <div className="bg-surface rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden">
         <QueueListClient payoutsArray={payoutsArray} currentBalance={currentBalance} />
-        
       </div>
     </div>
   );

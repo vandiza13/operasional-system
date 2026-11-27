@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
-import { Calendar } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { getCurrentMonthWIB } from '@/lib/date-wib';
 
 const MONTHS = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -15,12 +16,19 @@ export default function MonthFilter() {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Ambil bulan dari URL, jika tidak ada gunakan bulan saat ini
-  const currentMonthParam = searchParams.get('month') || new Date().toISOString().slice(0, 7);
+  // Ambil bulan dari URL, jika tidak ada gunakan bulan saat ini (WIB)
+  const currentMonthParam = searchParams.get('month') || getCurrentMonthWIB();
   const [yearStr, monthStr] = currentMonthParam.split('-');
 
   // State local untuk display menu dropdown
   const [selectedYear, setSelectedYear] = useState(parseInt(yearStr, 10));
+
+  useEffect(() => {
+    const parsedYear = parseInt(yearStr, 10);
+    if (!Number.isNaN(parsedYear)) {
+      setSelectedYear(parsedYear);
+    }
+  }, [yearStr]);
 
   // Menutup menu jika user klik area luar
   useEffect(() => {
@@ -29,8 +37,8 @@ export default function MonthFilter() {
         setIsOpen(false);
       }
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   function handleSelectMonth(monthIndex: number) {
@@ -46,52 +54,57 @@ export default function MonthFilter() {
   const monthName = MONTHS[parseInt(monthStr, 10) - 1];
 
   return (
-    <div ref={containerRef} className="relative z-50">
-      <div
+    <div ref={containerRef} className="relative z-40">
+      <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="bg-slate-800/80 hover:bg-slate-700/80 transition-all px-4 py-2.5 rounded-xl border border-slate-700 shadow-sm flex items-center gap-3 cursor-pointer group select-none"
+        className="bg-surface hover:bg-subtle transition-colors px-3.5 py-2 rounded-lg border border-line-strong flex items-center gap-2.5 cursor-pointer select-none"
       >
-        <Calendar className="w-5 h-5 text-indigo-400 group-hover:scale-110 transition-transform" />
+        <Calendar className="w-4 h-4 text-body" />
 
-        <div className="flex flex-col text-left">
-          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-0.5">Filter Laporan</span>
-          <div className="text-sm text-white font-bold tracking-wide flex items-center">
-            {monthName} <span className="text-indigo-400 mx-1.5 font-black">|</span> {yearStr}
-          </div>
+        <div className="flex items-center gap-1.5 text-sm text-ink font-semibold tabular-nums">
+          <span>{monthName}</span>
+          <span className="text-line-strong">/</span>
+          <span>{yearStr}</span>
         </div>
 
-        {/* Panah Indikator */}
-        <svg className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
-      </div>
+        <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
 
       {isOpen && (
-        <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-72 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-4 overflow-hidden animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className="flex items-center justify-between mb-4 bg-slate-800/50 p-1.5 rounded-xl">
+        <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-72 bg-surface border border-line rounded-xl shadow-[0_10px_30px_rgba(20,20,19,0.08)] p-3.5 z-50">
+          <div className="flex items-center justify-between mb-3 bg-subtle border border-line p-1 rounded-lg">
             <button
+              type="button"
               onClick={(e) => { e.stopPropagation(); setSelectedYear(prev => prev - 1); }}
-              className="p-2 hover:bg-slate-700 rounded-lg transition-colors text-slate-400 hover:text-white"
+              className="p-1.5 hover:bg-muted-surface rounded-md transition-colors text-body hover:text-ink"
+              aria-label="Tahun sebelumnya"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M15 19l-7-7 7-7"></path></svg>
+              <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="font-black text-white px-4">{selectedYear}</span>
+            <span className="font-bold text-sm text-ink tabular-nums px-3">{selectedYear}</span>
             <button
+              type="button"
               onClick={(e) => { e.stopPropagation(); setSelectedYear(prev => prev + 1); }}
-              className="p-2 hover:bg-slate-700 rounded-lg transition-colors text-slate-400 hover:text-white"
+              className="p-1.5 hover:bg-muted-surface rounded-md transition-colors text-body hover:text-ink"
+              aria-label="Tahun berikutnya"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M9 5l7 7-7 7"></path></svg>
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             {MONTHS.map((m, idx) => {
               const isCurrentSelected = selectedYear === parseInt(yearStr, 10) && idx === parseInt(monthStr, 10) - 1;
               return (
                 <button
                   key={m}
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); handleSelectMonth(idx); }}
-                  className={`py-2 text-xs font-bold rounded-xl transition-all ${isCurrentSelected
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/30'
-                    : 'bg-slate-800/50 text-slate-400 hover:bg-slate-700 hover:text-white'
-                    }`}
+                  className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
+                    isCurrentSelected
+                      ? 'bg-ink text-canvas'
+                      : 'bg-subtle text-body hover:bg-muted-surface hover:text-ink'
+                  }`}
                 >
                   {m.substring(0, 3)}
                 </button>

@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react';
-import { Trash2, BarChart3, XCircle, AlertTriangle } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Trash2, BarChart3, XCircle, AlertTriangle, RefreshCw, Loader2 } from 'lucide-react';
+import ConfirmModal from '@/app/components/ConfirmModal';
 
 interface DatabaseStatus {
   success: boolean;
@@ -25,8 +27,8 @@ export default function ResetPage() {
   const [status, setStatus] = useState<DatabaseStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [wipeModalOpen, setWipeModalOpen] = useState(false);
 
-  // Fetch database status on load
   useEffect(() => {
     checkStatus();
   }, []);
@@ -45,9 +47,7 @@ export default function ResetPage() {
   };
 
   const handleWipeDatabase = async () => {
-    if (!confirmed || !window.confirm('⚠️ YAKIN INGIN HAPUS SEMUA DATA?\n\nIni tidak bisa di-undo!')) {
-      return;
-    }
+    if (!confirmed) return;
 
     setLoading(true);
     try {
@@ -59,15 +59,16 @@ export default function ResetPage() {
       const data = await res.json();
 
       if (data.success) {
-        alert('✅ ' + data.message);
+        toast.success('Database berhasil dihapus total');
       } else {
-        alert('❌ ' + data.message);
+        toast.error(data.message || 'Gagal menghapus database');
       }
 
+      setWipeModalOpen(false);
       setConfirmed(false);
       checkStatus();
     } catch (error) {
-      alert('❌ Error: ' + String(error));
+      toast.error('Error: ' + String(error));
     } finally {
       setLoading(false);
     }
@@ -77,66 +78,69 @@ export default function ResetPage() {
     <div className="space-y-6">
 
       {/* HEADER PAGE */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800/60 pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-3">
-            <Trash2 className="w-8 h-8 text-rose-500" /> Manajemen Database
+          <h2 className="text-2xl font-bold text-ink tracking-tight flex items-center gap-2.5">
+            <Trash2 className="w-6 h-6 text-rose-700 dark:text-rose-400" /> Manajemen Database
           </h2>
-          <p className="text-sm text-slate-400 font-medium mt-1">
+          <p className="text-sm text-body mt-1">
             Panel kontrol untuk monitoring dan reset database sistem.
           </p>
         </div>
       </div>
 
       {/* Status Card */}
-      <div className="bg-slate-800/50 rounded-3xl shadow-lg border border-slate-700/50 p-6 md:p-8 relative overflow-hidden backdrop-blur-sm">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-purple-600"></div>
-
-        <h3 className="text-xl font-extrabold text-white mb-6 flex items-center gap-2">
-          <span className="bg-indigo-500/20 p-2 rounded-xl border border-indigo-500/20"><BarChart3 className="w-6 h-6 text-indigo-400" /></span>
-          Status Database
-        </h3>
+      <div className="bg-surface rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] p-6">
+        <div className="flex items-center gap-2.5 mb-5">
+          <span className="w-9 h-9 bg-muted-surface border border-line rounded-lg flex items-center justify-center text-ink">
+            <BarChart3 className="w-4 h-4" />
+          </span>
+          <h3 className="text-base font-bold text-ink">Status Database</h3>
+        </div>
 
         {loading && status === null ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div>
-            <span className="ml-3 text-slate-400 font-medium">Loading...</span>
+          <div className="flex items-center justify-center py-12 gap-2.5 text-muted">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            <span className="text-sm font-medium">Memuat status database...</span>
           </div>
         ) : status?.success ? (
           <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-slate-900/50 p-4 rounded-2xl border border-slate-700/50">
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total User</p>
-                <p className="text-3xl font-black text-white">{status.statistics?.total_users || 0}</p>
+              <div className="bg-subtle p-4 rounded-xl border border-line">
+                <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-1">Total User</p>
+                <p className="text-3xl font-bold text-ink tabular-nums">{status.statistics?.total_users || 0}</p>
               </div>
-              <div className="bg-slate-900/50 p-4 rounded-2xl border border-slate-700/50">
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Total Expenses</p>
-                <p className="text-3xl font-black text-white">{status.statistics?.total_expenses || 0}</p>
+              <div className="bg-subtle p-4 rounded-xl border border-line">
+                <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-1">Total Expenses</p>
+                <p className="text-3xl font-bold text-ink tabular-nums">{status.statistics?.total_expenses || 0}</p>
               </div>
             </div>
 
             {status.users && status.users.length > 0 && (
               <div>
-                <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">Pengguna di Database</h4>
-                <div className="bg-slate-900/30 rounded-2xl border border-slate-700/50 overflow-hidden">
-                  <table className="w-full text-left">
+                <h4 className="text-xs font-semibold text-muted uppercase tracking-wider mb-2.5">Pengguna di Database</h4>
+                <div className="bg-surface rounded-xl border border-line overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="text-slate-500 text-xs font-bold uppercase border-b border-slate-700/50">
-                        <th className="p-4">Nama</th>
-                        <th className="p-4">Email</th>
-                        <th className="p-4">Role</th>
+                      <tr className="bg-subtle text-muted text-[11px] font-semibold uppercase tracking-wider border-b border-line">
+                        <th className="p-3.5">Nama</th>
+                        <th className="p-3.5">Email</th>
+                        <th className="p-3.5">Role</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/50">
+                    <tbody className="divide-y divide-line">
                       {status.users.map((user) => (
-                        <tr key={user.id} className="hover:bg-slate-800/50 transition-colors">
-                          <td className="p-4 font-semibold text-white">{user.name}</td>
-                          <td className="p-4 text-slate-400 text-sm">{user.email}</td>
-                          <td className="p-4">
-                            <span className={`text-xs font-bold uppercase px-2.5 py-1 rounded-lg ${user.role === 'SUPER_ADMIN' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
-                                user.role === 'ADMIN' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20' :
-                                  'bg-slate-700/50 text-slate-400 border border-slate-600/50'
-                              }`}>
+                        <tr key={user.id} className="hover:bg-subtle transition-colors">
+                          <td className="p-3.5 font-semibold text-ink">{user.name}</td>
+                          <td className="p-3.5 text-body text-xs">{user.email}</td>
+                          <td className="p-3.5">
+                            <span className={`text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${
+                              user.role === 'SUPER_ADMIN'
+                                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
+                                : user.role === 'ADMIN'
+                                  ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/70'
+                                  : 'bg-muted-surface text-body border-line'
+                            }`}>
                               {user.role}
                             </span>
                           </td>
@@ -149,76 +153,91 @@ export default function ResetPage() {
             )}
           </div>
         ) : (
-          <div className="p-6 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
-            <p className="text-rose-400 font-bold flex items-center gap-2">
-              <XCircle className="w-5 h-5" /> Error: {status?.message}
+          <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl">
+            <p className="text-rose-800 dark:text-rose-300 font-semibold text-sm flex items-center gap-2">
+              <XCircle className="w-4 h-4" /> Error: {status?.message}
             </p>
           </div>
         )}
       </div>
 
       {/* Wipe Database Card */}
-      <div className="bg-rose-950/30 rounded-3xl shadow-lg border border-rose-500/30 p-6 md:p-8 relative overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-500 to-orange-500"></div>
+      <div className="bg-rose-50/70 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/70 p-6">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="w-9 h-9 bg-rose-100 dark:bg-rose-950/75 border border-rose-200 dark:border-rose-800/70 rounded-lg flex items-center justify-center text-rose-700 dark:text-rose-400">
+            <AlertTriangle className="w-4 h-4" />
+          </span>
+          <h3 className="text-base font-bold text-rose-900 dark:text-rose-200">Zona Bahaya: Hapus Database</h3>
+        </div>
 
-        <h3 className="text-xl font-extrabold text-white mb-4 flex items-center gap-2">
-          <span className="bg-rose-500/20 p-2 rounded-xl border border-rose-500/20"><AlertTriangle className="w-6 h-6 text-rose-400" /></span>
-          Zona Bahaya: Hapus Database
-        </h3>
-
-        <p className="text-rose-400/80 font-medium mb-6">
-          Ini akan MENGHAPUS semua user, expenses, attachments, kategori, ledger, dan payout. Tindakan ini TIDAK BISA dibatalkan!
+        <p className="text-sm text-rose-800 dark:text-rose-300 mb-5 leading-relaxed">
+          Tindakan ini akan <strong>MENGHAPUS</strong> seluruh user, expenses, lampiran foto, kategori, buku kas, dan payout batch. Proses ini tidak dapat dibatalkan.
         </p>
 
-        <div className="mb-6">
-          <label className="flex items-center gap-3 cursor-pointer group">
+        <div className="mb-5">
+          <label className="flex items-center gap-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
               disabled={loading}
-              className="w-5 h-5 rounded border-slate-600 bg-slate-800 text-rose-500 focus:ring-rose-500/20 focus:ring-2"
+              className="w-4 h-4 rounded accent-rose-600"
             />
-            <span className="text-slate-300 font-medium group-hover:text-white transition-colors">
+            <span className="text-sm text-rose-900 dark:text-rose-200 font-medium">
               Saya mengerti ini akan menghapus semua data secara permanen
             </span>
           </label>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-4">
+        <div className="flex flex-col sm:flex-row gap-3">
           <button
-            onClick={handleWipeDatabase}
+            type="button"
+            onClick={() => setWipeModalOpen(true)}
             disabled={!confirmed || loading}
-            className={`px-6 py-3 rounded-xl font-bold text-sm transition-all ${confirmed && !loading
-                ? 'bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white shadow-lg shadow-rose-900/50 active:scale-95'
-                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-              }`}
+            className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 ${
+              confirmed && !loading
+                ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                : 'bg-line text-faint cursor-not-allowed'
+            }`}
           >
             {loading ? (
-              <span className="flex items-center gap-2">
-                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                Memproses...
-              </span>
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> Memproses...
+              </>
             ) : (
-              <span className="flex items-center"><Trash2 className="w-4 h-4 mr-2" /> HAPUS SEMUA DATA</span>
+              <>
+                <Trash2 className="w-4 h-4" /> Hapus Semua Data
+              </>
             )}
           </button>
 
           <button
+            type="button"
             onClick={checkStatus}
             disabled={loading}
-            className="px-6 py-3 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 transition-all flex items-center gap-2"
+            className="px-5 py-2.5 rounded-lg font-semibold text-sm bg-surface hover:bg-muted-surface text-ink border border-line-strong transition-colors inline-flex items-center justify-center gap-2"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh Status
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        open={wipeModalOpen}
+        title="Hapus Seluruh Database?"
+        subtitle="Tindakan Kritis & Permanen"
+        variant="danger"
+        confirmText="Ya, Hapus Semua Data"
+        loading={loading}
+        description={
+          <p>
+            Seluruh data user, klaim bon, foto bukti, kategori, buku kas, dan batch pencairan akan dihapus <strong>PERMANEN</strong> dan tidak dapat dikembalikan.
+          </p>
+        }
+        onConfirm={handleWipeDatabase}
+        onClose={() => setWipeModalOpen(false)}
+      />
     </div>
   );
 }
