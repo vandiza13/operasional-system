@@ -80,7 +80,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12 font-sans">
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12 font-sans">
 
       {/* FULL SCREEN LOADING OVERLAY */}
       {(loading || loginSuccess) && (
@@ -106,7 +106,7 @@ export default function LoginPage() {
       )}
 
       {/* LEFT PANEL: EDITORIAL BRAND & WORKFLOW SHOWCASE (DESKTOP) */}
-      <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between bg-subtle border-r border-line p-10 xl:p-14 relative overflow-hidden">
+      <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between bg-subtle border-r border-line lg:px-10 lg:py-7 xl:px-14 xl:py-9 h-full overflow-hidden relative">
         {/* Subtle Architectural Grid Pattern (Zero Blur, Zero Glow) */}
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full text-ink/[0.035]"
@@ -121,7 +121,7 @@ export default function LoginPage() {
         </svg>
 
         {/* TOP BRAND MARK */}
-        <div className="relative z-10 flex items-center justify-between">
+        <div className="relative z-10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-ink text-canvas rounded-lg flex items-center justify-center">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -144,52 +144,52 @@ export default function LoginPage() {
         </div>
 
         {/* CENTER EDITORIAL COPY + WORKFLOW CARD */}
-        <div className="relative z-10 max-w-xl my-auto py-10 space-y-8">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted">
+        <div className="relative z-10 max-w-xl my-auto space-y-5 xl:space-y-6">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-muted">
               Manajemen Reimbursement & Kas
             </p>
-            <h1 className="text-3xl xl:text-4xl font-bold text-ink tracking-tight leading-[1.15]">
+            <h1 className="text-2xl xl:text-[32px] font-bold text-ink tracking-tight leading-[1.18]">
               Kelola klaim operasional dan pencairan dana dalam satu alur yang terukur.
             </h1>
-            <p className="text-sm text-body leading-relaxed max-w-md">
-              Dirancang untuk mempercepat pelaporan tim lapangan, verifikasi admin, dan pencatatan buku kas tanpa hambatan.
+            <p className="text-xs xl:text-sm text-body leading-relaxed max-w-md">
+              Mempercepat pelaporan tim lapangan, verifikasi admin, dan pencatatan buku kas tanpa hambatan.
             </p>
           </div>
 
           {/* 3-PILLAR ARCHITECTURAL CARD */}
           <div className="bg-surface border border-line rounded-xl divide-y divide-line shadow-[0_2px_10px_rgba(20,20,19,0.04)]">
-            <div className="p-4 flex items-start gap-3.5">
+            <div className="p-3.5 flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
                 <Receipt className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-ink">Pelaporan Lapangan Terstruktur</h2>
-                <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                <h2 className="text-xs xl:text-sm font-semibold text-ink">Pelaporan Lapangan Terstruktur</h2>
+                <p className="text-xs text-muted mt-0.5 leading-snug">
                   Catat nominal, jarak tempuh odometer, serta lampiran struk terkompresi langsung dari perangkat teknisi.
                 </p>
               </div>
             </div>
 
-            <div className="p-4 flex items-start gap-3.5">
+            <div className="p-3.5 flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
                 <ShieldCheck className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-ink">Verifikasi & Koreksi Transparan</h2>
-                <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                  Audit foto bukti dengan pratinjau galeri penuh, validasi nominal, serta pelacakan status klaim real-time.
+                <h2 className="text-xs xl:text-sm font-semibold text-ink">Verifikasi & Koreksi Transparan</h2>
+                <p className="text-xs text-muted mt-0.5 leading-snug">
+                  Audit foto bukti dengan pratinjau galeri penuh, validasi nominal, serta pelacakan status real-time.
                 </p>
               </div>
             </div>
 
-            <div className="p-4 flex items-start gap-3.5">
+            <div className="p-3.5 flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0 mt-0.5">
                 <Landmark className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-ink">Kontrol Saldo & Antrean Cair</h2>
-                <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                <h2 className="text-xs xl:text-sm font-semibold text-ink">Kontrol Saldo & Antrean Cair</h2>
+                <p className="text-xs text-muted mt-0.5 leading-snug">
                   Pencairan terkonsolidasi per teknisi dengan mutasi buku kas otomatis dan ekspor laporan siap rekap.
                 </p>
               </div>
@@ -198,7 +198,7 @@ export default function LoginPage() {
         </div>
 
         {/* BOTTOM CREDIT */}
-        <div className="relative z-10 flex items-center justify-between pt-4 border-t border-line">
+        <div className="relative z-10 flex items-center justify-between pt-3.5 border-t border-line shrink-0">
           <div className="flex items-center gap-2 text-muted">
             <div className="w-5 h-5 bg-ink rounded-md flex items-center justify-center">
               <span className="text-[9px] font-bold text-canvas leading-none">V</span>
@@ -220,9 +220,9 @@ export default function LoginPage() {
       </aside>
 
       {/* RIGHT PANEL: FOCUSED AUTH WORKSPACE */}
-      <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between bg-canvas lg:bg-surface p-5 sm:p-8 lg:p-10">
+      <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between bg-canvas lg:bg-surface p-5 sm:p-8 lg:px-10 lg:py-7 h-full lg:overflow-hidden">
         {/* TOP BAR */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 shrink-0">
           {/* Mobile Brand */}
           <div className="flex items-center gap-2.5 lg:hidden">
             <div className="w-8 h-8 bg-ink text-canvas rounded-lg flex items-center justify-center">
@@ -245,30 +245,30 @@ export default function LoginPage() {
         </div>
 
         {/* CENTERED FORM */}
-        <div className="w-full max-w-[380px] mx-auto my-auto py-8">
+        <div className="w-full max-w-[380px] mx-auto my-auto py-6 lg:py-0">
           <div className="bg-surface lg:bg-transparent rounded-2xl lg:rounded-none border border-line lg:border-0 p-6 sm:p-8 lg:p-0 shadow-[0_2px_12px_rgba(20,20,19,0.04)] lg:shadow-none">
-            <div className="mb-7">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted-surface border border-line text-[11px] font-semibold text-body mb-4">
+            <div className="mb-5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted-surface border border-line text-[11px] font-semibold text-body mb-3">
                 <Lock className="w-3 h-3 text-muted" /> Akses Terautentikasi
               </div>
               <h2 className="text-2xl font-bold text-ink tracking-tight">
                 Selamat datang kembali
               </h2>
-              <p className="text-sm text-muted mt-1.5 leading-relaxed">
+              <p className="text-sm text-muted mt-1 leading-relaxed">
                 Masuk menggunakan akun operasional Anda untuk mengakses sistem.
               </p>
             </div>
 
             {/* Notifikasi Error */}
             {message && (
-              <div className="p-3.5 mb-5 border rounded-lg text-xs font-semibold flex items-start gap-2.5 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300">
+              <div className="p-3 mb-4 border rounded-lg text-xs font-semibold flex items-start gap-2.5 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                 <span>{message}</span>
               </div>
             )}
 
             {isLocked ? (
-              <div className="p-5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl space-y-2">
+              <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl space-y-1.5">
                 <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300">
                   <Lock className="w-4 h-4 shrink-0" />
                   <h3 className="text-sm font-bold">Akses Akun Diblokir</h3>
@@ -278,7 +278,7 @@ export default function LoginPage() {
                 </p>
               </div>
             ) : (
-              <form action={handleLogin} className="space-y-4">
+              <form action={handleLogin} className="space-y-3.5">
                 <div className="space-y-1.5">
                   <label htmlFor="login-email" className="block text-xs font-semibold text-body">
                     Email Karyawan
@@ -349,7 +349,7 @@ export default function LoginPage() {
               </form>
             )}
 
-            <div className="mt-6 pt-5 border-t border-line flex items-start gap-2.5 text-xs text-muted leading-relaxed">
+            <div className="mt-5 pt-4 border-t border-line flex items-start gap-2.5 text-xs text-muted leading-relaxed">
               <ShieldCheck className="w-4 h-4 text-muted shrink-0 mt-0.5" />
               <p>
                 Lupa password atau akun terkunci? Silakan hubungi <span className="font-semibold text-body">Admin Operasional</span> untuk reset akses.
@@ -362,7 +362,7 @@ export default function LoginPage() {
         <div className="lg:hidden">
           <VandizaBrand />
         </div>
-        <div className="hidden lg:flex items-center justify-between text-[11px] text-muted">
+        <div className="hidden lg:flex items-center justify-between text-[11px] text-muted shrink-0">
           <span>Sesi terenkripsi · Akses khusus karyawan</span>
           <span>v2.0</span>
         </div>
