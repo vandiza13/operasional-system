@@ -3,7 +3,7 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { del } from '@vercel/blob';
-import { getVerifiedSession } from '@/lib/session';
+import { getSession, getVerifiedSession } from '@/lib/session';
 import { AttachmentType, ExpenseStatus } from '@prisma/client';
 import { isValidBlobUrl, parsePositiveAmount } from '@/lib/security';
 import { checkActionRateLimit } from '@/lib/rate-limit';
@@ -36,19 +36,13 @@ async function safeDeleteOldBlobs(urls: string[]) {
 // ============================================================================
 export async function submitReimbursement(formData: FormData) {
   try {
-    // 1. CEK SESI TERVERIFIKASI DB & RATE LIMIT
-    const session = await getVerifiedSession();
-    if (!session || !session.userId) {
+    // 1. FAIL-FAST LOCAL JWT CHECK SEBELUM HIT DB / REDIS
+    const rawSession = await getSession();
+    if (!rawSession || !rawSession.userId) {
       return { success: false, message: 'Sesi habis! Silakan login kembali.' };
     }
-    const userId = session.userId;
 
-    const rl = await checkActionRateLimit(`submit:${userId}`, 15);
-    if (!rl.success) {
-      return { success: false, message: 'Terlalu banyak pengiriman dalam 1 menit. Tunggu sebentar.' };
-    }
-
-    // 2. AMBIL & VALIDASI DATA TEKS & NUMERIK
+    // 2. VALIDASI INPUT LOKAL (0ms — TANPA ROUND-TRIP JARINGAN)
     const amountRaw = formData.get('amount') as string;
     const description = ((formData.get('description') as string) || '').trim().slice(0, 1000);
     const categoryId = (formData.get('categoryId') as string)?.trim();
@@ -84,16 +78,6 @@ export async function submitReimbursement(formData: FormData) {
       return { success: false, message: 'KM Sesudah tidak boleh lebih kecil dari KM Sebelum!' };
     }
 
-    // Pastikan kategori aktif & eksis
-    const category = await prisma.expenseCategory.findFirst({
-      where: { id: categoryId, isActive: true },
-      select: { id: true },
-    });
-    if (!category) {
-      return { success: false, message: 'Kategori tidak ditemukan atau sudah dinonaktifkan.' };
-    }
-
-    // 3. VALIDASI KETAT URL GAMBAR (Wajib HTTPS Vercel Blob milik namespace user ini)
     const receiptUrl = (formData.get('receiptUrl') as string)?.trim();
     const evidence1Url = (formData.get('evidence1Url') as string)?.trim();
     const evidence2Url = (formData.get('evidence2Url') as string)?.trim();
@@ -103,6 +87,30 @@ export async function submitReimbursement(formData: FormData) {
       return { success: false, message: 'URL Foto wajib (Struk & 2 Bukti) tidak ditemukan!' };
     }
 
+    // 3. PARALELKAN VERIFIKASI SESI DB + RATE LIMIT + VALIDASI KATEGORI (1 ROUND-TRIP)
+    const [session, rl, category] = await Promise.all([
+      getVerifiedSession(),
+      checkActionRateLimit(`submit:${rawSession.userId}`, 15),
+      prisma.expenseCategory.findFirst({
+        where: { id: categoryId, isActive: true },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!session || !session.userId) {
+      return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    }
+    const userId = session.userId;
+
+    if (!rl.success) {
+      return { success: false, message: 'Terlalu banyak pengiriman dalam 1 menit. Tunggu sebentar.' };
+    }
+
+    if (!category) {
+      return { success: false, message: 'Kategori tidak ditemukan atau sudah dinonaktifkan.' };
+    }
+
+    // 4. VALIDASI KETAT URL GAMBAR (Wajib HTTPS Vercel Blob milik namespace user terverifikasi)
     if (
       !isValidBlobUrl(receiptUrl, userId) ||
       !isValidBlobUrl(evidence1Url, userId) ||
@@ -112,7 +120,7 @@ export async function submitReimbursement(formData: FormData) {
       return { success: false, message: 'URL lampiran foto tidak sah. Harap unggah ulang melalui formulir.' };
     }
 
-    // 4. INSERT KE DATABASE
+    // 5. INSERT KE DATABASE
     const attachmentsToCreate: { type: AttachmentType; fileUrl: string }[] = [
       { type: AttachmentType.RECEIPT, fileUrl: receiptUrl },
       { type: AttachmentType.EVIDENCE_1, fileUrl: evidence1Url },
@@ -220,15 +228,9 @@ export async function getClaimDetail(expenseId: string) {
 // ============================================================================
 export async function updateReimbursement(expenseId: string, formData: FormData) {
   try {
-    const session = await getVerifiedSession();
-    if (!session || !session.userId) {
+    const rawSession = await getSession();
+    if (!rawSession || !rawSession.userId) {
       return { success: false, message: 'Sesi habis! Silakan login kembali.' };
-    }
-    const userId = session.userId;
-
-    const rl = await checkActionRateLimit(`update:${userId}`, 20);
-    if (!rl.success) {
-      return { success: false, message: 'Terlalu banyak permintaan perubahan. Tunggu sebentar.' };
     }
 
     const amountRaw = formData.get('amount') as string;
@@ -256,12 +258,6 @@ export async function updateReimbursement(expenseId: string, formData: FormData)
     }
     if (!categoryId) return { success: false, message: 'Kategori wajib dipilih!' };
 
-    const validCategory = await prisma.expenseCategory.findUnique({
-      where: { id: categoryId },
-      select: { id: true },
-    });
-    if (!validCategory) return { success: false, message: 'Kategori tidak ditemukan.' };
-
     if (kmBefore !== null && (!Number.isFinite(kmBefore) || kmBefore < 0)) {
       return { success: false, message: 'KM Sebelum tidak valid!' };
     }
@@ -271,6 +267,26 @@ export async function updateReimbursement(expenseId: string, formData: FormData)
     if (kmBefore !== null && kmAfter !== null && kmAfter < kmBefore) {
       return { success: false, message: 'KM Sesudah tidak boleh lebih kecil dari KM Sebelum!' };
     }
+
+    // Paralelkan verifikasi sesi DB, rate limit, dan cek kategori dalam 1 round-trip
+    const [session, rl, validCategory] = await Promise.all([
+      getVerifiedSession(),
+      checkActionRateLimit(`update:${rawSession.userId}`, 20),
+      prisma.expenseCategory.findUnique({
+        where: { id: categoryId },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!session || !session.userId) {
+      return { success: false, message: 'Sesi habis! Silakan login kembali.' };
+    }
+    const userId = session.userId;
+
+    if (!rl.success) {
+      return { success: false, message: 'Terlalu banyak permintaan perubahan. Tunggu sebentar.' };
+    }
+    if (!validCategory) return { success: false, message: 'Kategori tidak ditemukan.' };
 
     const newUrls: Record<AttachmentType, string | null> = {
       RECEIPT: ((formData.get('receiptUrl') as string | null) || '').trim() || null,

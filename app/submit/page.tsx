@@ -9,7 +9,7 @@ import LogoutButton from '@/app/components/LogoutButton';
 import VandizaBrand from '@/app/components/VandizaBrand';
 import ThemeToggle from '@/app/components/ThemeToggle';
 import Link from 'next/link';
-import { upload } from '@vercel/blob/client';
+import { put } from '@vercel/blob/client';
 import {
   User,
   Wrench,
@@ -57,6 +57,77 @@ const HISTORY_STATUS_FILTERS = [
   { key: 'PAID', label: 'Cair' },
   { key: 'REJECTED', label: 'Ditolak' },
 ] as const;
+
+/**
+ * Mengunggah 1-4 foto bukti secara paralel menggunakan 1x request batch token ke /api/upload
+ * (memangkas 3-4x round-trip verifikasi DB + rate-limit menjadi hanya 1x).
+ */
+async function uploadClaimPhotosBatch(
+  items: Array<{ file: File; prefix: string }>,
+  userId: string,
+  onProgress?: (percent: number) => void
+): Promise<string[]> {
+  if (items.length === 0) return [];
+
+  const timestamp = Date.now();
+  const prepared = items.map((item, idx) => {
+    const cleanName = item.file.name.replace(/[^a-zA-Z0-9.-]/g, '') || 'photo.jpg';
+    return {
+      file: item.file,
+      pathname: `claims/${userId}/${item.prefix}-${timestamp}-${idx}-${cleanName}`,
+    };
+  });
+
+  const tokenRes = await fetch('/api/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'batch-tokens',
+      pathnames: prepared.map((p) => p.pathname),
+    }),
+  });
+
+  const tokenData = await tokenRes.json().catch(() => null);
+  if (!tokenRes.ok || !Array.isArray(tokenData?.tokens) || tokenData.tokens.length !== prepared.length) {
+    throw new Error(tokenData?.error || 'Gagal menyiapkan izin unggah foto.');
+  }
+
+  const totalBytes = prepared.reduce((sum, p) => sum + Math.max(p.file.size, 1), 0);
+  const loadedPerFile = new Array<number>(prepared.length).fill(0);
+  let lastReportedPct = -1;
+
+  const urls = await Promise.all(
+    prepared.map(async (item, index) => {
+      const clientToken = tokenData.tokens[index]?.clientToken as string | undefined;
+      if (!clientToken) {
+        throw new Error('Token unggah foto tidak valid.');
+      }
+
+      const blob = await put(item.pathname, item.file, {
+        access: 'public',
+        token: clientToken,
+        contentType: item.file.type || 'image/jpeg',
+        onUploadProgress: onProgress
+          ? (evt) => {
+              loadedPerFile[index] = Math.min(evt.loaded, item.file.size);
+              const totalLoaded = loadedPerFile.reduce((a, b) => a + b, 0);
+              const pct = Math.min(99, Math.round((totalLoaded / totalBytes) * 100));
+              if (pct >= lastReportedPct + 5) {
+                lastReportedPct = pct;
+                onProgress(pct);
+              }
+            }
+          : undefined,
+      });
+
+      loadedPerFile[index] = item.file.size;
+      return blob.url;
+    })
+  );
+
+  if (onProgress) onProgress(100);
+  return urls;
+}
 
 export default function SubmitPage() {
   const [loading, setLoading] = useState(false);
@@ -352,23 +423,18 @@ export default function SubmitPage() {
         return;
       }
 
-      const uploadToBlob = async (file: File, prefix: string) => {
-        const safeName = `${prefix}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
-        const newBlob = await upload(`claims/${profile.id}/${safeName}`, file, {
-          access: 'public',
-          handleUploadUrl: '/api/upload',
-        });
-        return newBlob.url;
-      };
-
-      const uploadPromises = [
-        uploadToBlob(compressedReceipt, 'receipt'),
-        uploadToBlob(compressedEvidence[0], 'ev1'),
-        uploadToBlob(compressedEvidence[1], 'ev2'),
+      const uploadItems: Array<{ file: File; prefix: string }> = [
+        { file: compressedReceipt, prefix: 'receipt' },
+        { file: compressedEvidence[0], prefix: 'ev1' },
+        { file: compressedEvidence[1], prefix: 'ev2' },
       ];
-      if (compressedEvidence[2]) uploadPromises.push(uploadToBlob(compressedEvidence[2], 'ev3'));
+      if (compressedEvidence[2]) {
+        uploadItems.push({ file: compressedEvidence[2], prefix: 'ev3' });
+      }
 
-      const urls = await Promise.all(uploadPromises);
+      const urls = await uploadClaimPhotosBatch(uploadItems, profile.id, (pct) => {
+        toast.loading(`Mengunggah foto bukti... ${pct}%`, { id: toastId });
+      });
 
       toast.loading('Menyimpan data laporan...', { id: toastId });
 
@@ -1058,6 +1124,7 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
   const [compressedEvidence, setCompressedEvidence] = useState<(File | null)[]>([null, null, null]);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [evidencePreviews, setEvidencePreviews] = useState<(string | null)[]>([null, null, null]);
+  const [compressingCount, setCompressingCount] = useState(0);
 
   useEffect(() => {
     getClaimForEdit(claimId).then((res) => {
@@ -1102,6 +1169,8 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
     if (receiptPreview) URL.revokeObjectURL(receiptPreview);
     setReceiptFile(file);
     setReceiptPreview(url);
+    setCompressedReceipt(null);
+    setCompressingCount((c) => c + 1);
     try {
       setCompressedReceipt(await compressClaimImage(file));
     } catch (err: any) {
@@ -1110,6 +1179,8 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
       setReceiptPreview(null);
       setCompressedReceipt(null);
       toast.error(err?.message || 'Foto tidak dapat diproses.');
+    } finally {
+      setCompressingCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -1124,6 +1195,8 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
       next[index] = url;
       return next;
     });
+    setCompressedEvidence((prev) => { const n = [...prev]; n[index] = null; return n; });
+    setCompressingCount((c) => c + 1);
     try {
       const compressed = await compressClaimImage(file);
       setCompressedEvidence((prev) => { const n = [...prev]; n[index] = compressed; return n; });
@@ -1132,24 +1205,20 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
       setEvidencePreviews((prev) => { const n = [...prev]; n[index] = null; return n; });
       setCompressedEvidence((prev) => { const n = [...prev]; n[index] = null; return n; });
       toast.error(err?.message || 'Foto tidak dapat diproses.');
+    } finally {
+      setCompressingCount((c) => Math.max(0, c - 1));
     }
   };
 
   const handleSubmitEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isKmInvalid) return void setErrorMsg('KM Sesudah tidak boleh lebih kecil dari KM Sebelum.');
+    if (compressingCount > 0) return void setErrorMsg('Foto masih sedang diproses, tunggu sebentar.');
 
     setSubmitting(true);
     setErrorMsg('');
 
     try {
-      const uploadToBlob = async (file: File, prefix: string) => {
-        if (!userId) throw new Error('Sesi pengguna belum siap. Muat ulang halaman.');
-        const safeName = `${prefix}-edit-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
-        const newBlob = await upload(`claims/${userId}/${safeName}`, file, { access: 'public', handleUploadUrl: '/api/upload' });
-        return newBlob.url;
-      };
-
       const payload = new FormData();
       payload.append('amount', formData.amount);
       payload.append('description', formData.description);
@@ -1159,14 +1228,26 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
       if (formData.kmAfter) payload.append('kmAfter', formData.kmAfter);
       if (formData.vehiclePlate) payload.append('vehiclePlate', formData.vehiclePlate);
 
-      const hasNewFiles = Boolean(compressedReceipt || compressedEvidence.some((file) => file !== null));
-      const toastId = hasNewFiles ? toast.loading('Mengunggah pembaruan foto...') : undefined;
+      const uploadQueue: Array<{ field: string; prefix: string; file: File }> = [];
+      if (compressedReceipt) uploadQueue.push({ field: 'receiptUrl', prefix: 'receipt-edit', file: compressedReceipt });
+      if (compressedEvidence[0]) uploadQueue.push({ field: 'evidence1Url', prefix: 'ev1-edit', file: compressedEvidence[0] });
+      if (compressedEvidence[1]) uploadQueue.push({ field: 'evidence2Url', prefix: 'ev2-edit', file: compressedEvidence[1] });
+      if (compressedEvidence[2]) uploadQueue.push({ field: 'evidence3Url', prefix: 'ev3-edit', file: compressedEvidence[2] });
+
+      const toastId = uploadQueue.length > 0 ? toast.loading('Mengunggah pembaruan foto...') : undefined;
 
       try {
-        if (compressedReceipt) payload.append('receiptUrl', await uploadToBlob(compressedReceipt, 'receipt'));
-        if (compressedEvidence[0]) payload.append('evidence1Url', await uploadToBlob(compressedEvidence[0], 'ev1'));
-        if (compressedEvidence[1]) payload.append('evidence2Url', await uploadToBlob(compressedEvidence[1], 'ev2'));
-        if (compressedEvidence[2]) payload.append('evidence3Url', await uploadToBlob(compressedEvidence[2], 'ev3'));
+        if (uploadQueue.length > 0) {
+          if (!userId) throw new Error('Sesi pengguna belum siap. Muat ulang halaman.');
+          const urls = await uploadClaimPhotosBatch(
+            uploadQueue.map(({ file, prefix }) => ({ file, prefix })),
+            userId,
+            toastId ? (pct) => toast.loading(`Mengunggah pembaruan foto... ${pct}%`, { id: toastId }) : undefined
+          );
+          uploadQueue.forEach((item, idx) => {
+            payload.append(item.field, urls[idx]);
+          });
+        }
 
         if (toastId) toast.loading('Menyimpan perubahan laporan...', { id: toastId });
 
@@ -1369,8 +1450,8 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
             <button type="button" disabled={submitting} onClick={onClose} className="px-4 py-2 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-lg transition-colors disabled:opacity-50">
               Batal
             </button>
-            <button type="submit" form="editForm" disabled={loading || submitting || Boolean(loadError) || isKmInvalid} className="px-5 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50">
-              {submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Menyimpan...</> : 'Simpan Perbaikan'}
+            <button type="submit" form="editForm" disabled={loading || submitting || compressingCount > 0 || Boolean(loadError) || isKmInvalid} className="px-5 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50">
+              {submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Menyimpan...</> : compressingCount > 0 ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Memproses Foto...</> : 'Simpan Perbaikan'}
             </button>
           </div>
         </div>
