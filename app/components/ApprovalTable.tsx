@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, Fragment } from 'react';
+import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
   CheckCircle2,
@@ -18,10 +19,24 @@ import {
   X,
   Check,
   MessageCircle,
+  Calendar,
+  Lock,
+  ArrowRight,
 } from 'lucide-react';
 import ImageLightbox, { type LightboxImageItem } from './ImageLightbox';
-import { formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
+import {
+  formatMonthLabelID,
+  formatThousandsID,
+  getCurrentMonthWIB,
+  parseDigitsOnly,
+} from '@/lib/date-wib';
 import { isSafeHttpUrl } from '@/lib/security';
+
+export interface ApprovalMonthBucket {
+  monthKey: string;
+  count: number;
+  totalAmount: number;
+}
 
 interface Attachment {
   id: string;
@@ -48,6 +63,8 @@ interface Expense {
   kmAfter?: number | null;
   vehiclePlate?: string | null;
   attachments: Attachment[];
+  attachmentsCount?: number;
+  isLocked?: boolean;
 }
 
 const QUICK_REJECT_REASONS = [
@@ -60,12 +77,22 @@ const QUICK_REJECT_REASONS = [
 
 export default function ApprovalTable({
   expenses,
+  selectedMonth = null,
+  currentMonthWIB,
+  activeUnlockedMonth = null,
+  monthBuckets = [],
+  totalPendingAll = 0,
   approveAction,
   rejectAction,
 }: {
   expenses: Expense[];
-  approveAction: (formData: FormData) => Promise<void>;
-  rejectAction: (formData: FormData) => Promise<void>;
+  selectedMonth?: string | null;
+  currentMonthWIB?: string;
+  activeUnlockedMonth?: string | null;
+  monthBuckets?: ApprovalMonthBucket[];
+  totalPendingAll?: number;
+  approveAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
+  rejectAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState<string>('');
@@ -99,8 +126,12 @@ export default function ApprovalTable({
       const formData = new FormData();
       formData.append('id', id);
       formData.append('amount', amountDigits);
-      await approveAction(formData);
-      toast.success('Laporan berhasil disetujui');
+      const result = await approveAction(formData);
+      if (result && !result.success) {
+        toast.error(result.message || 'Gagal menyetujui laporan');
+      } else {
+        toast.success(result?.message || 'Laporan berhasil disetujui');
+      }
     } catch {
       toast.error('Gagal menyetujui laporan');
     } finally {
@@ -115,8 +146,12 @@ export default function ApprovalTable({
       const formData = new FormData();
       formData.append('id', id);
       formData.append('amount', String(currentAmount));
-      await approveAction(formData);
-      toast.success('Laporan berhasil disetujui');
+      const result = await approveAction(formData);
+      if (result && !result.success) {
+        toast.error(result.message || 'Gagal menyetujui laporan');
+      } else {
+        toast.success(result?.message || 'Laporan berhasil disetujui');
+      }
     } catch {
       toast.error('Gagal menyetujui laporan');
     } finally {
@@ -146,8 +181,12 @@ export default function ApprovalTable({
       const formData = new FormData();
       formData.append('id', id);
       formData.append('reason', rejectReason.trim());
-      await rejectAction(formData);
-      toast.success('Laporan berhasil ditolak');
+      const result = await rejectAction(formData);
+      if (result && !result.success) {
+        toast.error(result.message || 'Gagal menolak laporan');
+      } else {
+        toast.success(result?.message || 'Laporan berhasil ditolak');
+      }
     } catch {
       toast.error('Gagal menolak laporan');
     } finally {
@@ -168,6 +207,7 @@ export default function ApprovalTable({
       day: 'numeric',
       month: 'short',
       year: 'numeric',
+      timeZone: 'Asia/Jakarta',
     });
 
   const handleDownload = async (url: string, filename: string) => {
@@ -191,6 +231,7 @@ export default function ApprovalTable({
   };
 
   const openGallery = (item: Expense, clickedType: Attachment['type']) => {
+    if (item.isLocked) return;
     const order: { type: Attachment['type']; title: string; prefix: string }[] = [
       { type: 'RECEIPT', title: 'Foto Bon / Struk', prefix: 'Bon' },
       { type: 'EVIDENCE_1', title: 'KM Sebelum', prefix: 'KMSebelum' },
@@ -239,7 +280,46 @@ export default function ApprovalTable({
     });
   }, [expenses, searchQuery]);
 
+  const activeCurrentMonth = currentMonthWIB || getCurrentMonthWIB();
+  const bucketLookup = useMemo(
+    () => new Map(monthBuckets.map((b) => [b.monthKey, b])),
+    [monthBuckets]
+  );
+  const unlockedBucket = activeUnlockedMonth ? bucketLookup.get(activeUnlockedMonth) ?? null : null;
+
+  // Tampilkan header pembatas grup bulan ketika mode "Semua Bulan" dan terdapat lebih dari 1 bulan berbeda
+  const shouldShowMonthDividers = useMemo(() => {
+    if (selectedMonth) return false;
+    if (monthBuckets.length > 1) return true;
+    const distinctMonths = new Set(
+      filteredExpenses.map((item) => getCurrentMonthWIB(new Date(item.expenseDate)))
+    );
+    return distinctMonths.size > 1;
+  }, [selectedMonth, monthBuckets.length, filteredExpenses]);
+
   if (expenses.length === 0) {
+    if (selectedMonth && totalPendingAll > 0) {
+      return (
+        <div className="bg-surface rounded-xl border border-line p-14 text-center shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+          <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+          <p className="text-ink font-bold text-base">
+            Laporan Bulan {formatMonthLabelID(selectedMonth)} Selesai Diverifikasi
+          </p>
+          <p className="text-muted text-sm mt-1">
+            Masih ada <strong className="text-ink tabular-nums">{totalPendingAll}</strong> bon pending pada bulan lainnya.
+          </p>
+          <Link
+            href="/admin/approval"
+            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] transition-colors"
+          >
+            Lihat Semua Bulan ({totalPendingAll} Menunggu)
+          </Link>
+        </div>
+      );
+    }
+
     return (
       <div className="bg-surface rounded-xl border border-line p-14 text-center shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
         <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
@@ -288,26 +368,77 @@ export default function ApprovalTable({
         />
       )}
 
-      {filteredExpenses.map((item) => {
-        const receipt = item.attachments?.find((a) => a.type === 'RECEIPT')?.fileUrl;
-        const ev1 = item.attachments?.find((a) => a.type === 'EVIDENCE_1')?.fileUrl;
-        const ev2 = item.attachments?.find((a) => a.type === 'EVIDENCE_2')?.fileUrl;
-        const ev3 = item.attachments?.find((a) => a.type === 'EVIDENCE_3')?.fileUrl;
+      {filteredExpenses.map((item, idx) => {
+        const itemMonthKey = getCurrentMonthWIB(new Date(item.expenseDate));
+        const isLocked = Boolean(
+          item.isLocked || (activeUnlockedMonth && itemMonthKey > activeUnlockedMonth)
+        );
+        const totalAttachmentCount = item.attachmentsCount ?? item.attachments?.length ?? 0;
+
+        const receipt = isLocked ? undefined : item.attachments?.find((a) => a.type === 'RECEIPT')?.fileUrl;
+        const ev1 = isLocked ? undefined : item.attachments?.find((a) => a.type === 'EVIDENCE_1')?.fileUrl;
+        const ev2 = isLocked ? undefined : item.attachments?.find((a) => a.type === 'EVIDENCE_2')?.fileUrl;
+        const ev3 = isLocked ? undefined : item.attachments?.find((a) => a.type === 'EVIDENCE_3')?.fileUrl;
 
         const hasKmPair = item.kmBefore !== null && item.kmBefore !== undefined && item.kmAfter !== null && item.kmAfter !== undefined;
         const kmDiff = hasKmPair ? (item.kmAfter as number) - (item.kmBefore as number) : null;
         const isKmAnomaly = kmDiff !== null && kmDiff < 0;
 
+        const prevMonthKey =
+          idx > 0 ? getCurrentMonthWIB(new Date(filteredExpenses[idx - 1].expenseDate)) : null;
+        const isNewMonthGroup = shouldShowMonthDividers && itemMonthKey !== prevMonthKey;
+        const isDifferentFromCurrentMonth = itemMonthKey !== activeCurrentMonth;
+        const isPastMonth = itemMonthKey < activeCurrentMonth;
+        const monthStats = bucketLookup.get(itemMonthKey);
+        const unlockedMonthFull = activeUnlockedMonth ? formatMonthLabelID(activeUnlockedMonth) : 'bulan sebelumnya';
+        const unlockedMonthShort = activeUnlockedMonth ? formatMonthLabelID(activeUnlockedMonth, true) : 'Bulan Lalu';
+
         return (
-          <div
-            key={item.id}
-            className="bg-surface rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden"
-          >
+          <Fragment key={item.id}>
+            {isNewMonthGroup && (
+              <div className={`flex items-center gap-3 ${idx === 0 ? 'pt-0.5' : 'pt-4'}`}>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border ${
+                      isLocked
+                        ? 'bg-muted-surface text-muted border-line'
+                        : isPastMonth
+                          ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
+                          : 'bg-surface text-ink border-line-strong'
+                    }`}
+                  >
+                    {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Calendar className="w-3.5 h-3.5" />}
+                    {formatMonthLabelID(itemMonthKey)}
+                  </span>
+                  {isLocked ? (
+                    <span className="text-[11px] font-semibold text-muted">
+                      Terkunci hingga {unlockedMonthShort} selesai
+                    </span>
+                  ) : isPastMonth ? (
+                    <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                      Bulan Sebelumnya
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex-1 h-px bg-line" />
+                {monthStats && (
+                  <span className="text-xs font-semibold text-muted tabular-nums shrink-0">
+                    {monthStats.count} bon · {formatCurrency(monthStats.totalAmount)}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div
+              className={`bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden ${
+                isLocked ? 'border-line border-dashed' : 'border-line'
+              }`}
+            >
             {/* Header Card */}
             <div className="bg-subtle px-5 py-3.5 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 bg-muted-surface rounded-lg flex items-center justify-center border border-line text-ink shrink-0">
-                  <User className="w-4 h-4" />
+                  {isLocked ? <Lock className="w-4 h-4 text-muted" /> : <User className="w-4 h-4" />}
                 </div>
                 <div>
                   <p className="font-bold text-ink text-sm">{item.user?.name || 'Anonim'}</p>
@@ -329,19 +460,32 @@ export default function ApprovalTable({
                       <span>WA: -</span>
                     )}
                     <span className="text-line-strong">/</span>
-                    <span>{formatDate(item.expenseDate)}</span>
+                    <span className={isDifferentFromCurrentMonth ? 'font-semibold text-ink' : undefined}>
+                      {formatDate(item.expenseDate)}
+                    </span>
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                {isDifferentFromCurrentMonth && (
+                  <span className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800/70 inline-flex items-center gap-1 tabular-nums">
+                    <Calendar className="w-3 h-3" /> Nota {formatMonthLabelID(itemMonthKey, true)}
+                  </span>
+                )}
                 {item.category?.name && (
                   <span className="bg-muted-surface text-ink text-[11px] font-semibold px-2.5 py-1 rounded-md border border-line inline-flex items-center gap-1">
                     <Tag className="w-3 h-3 text-muted" /> {item.category.name}
                   </span>
                 )}
-                <span className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-amber-200 dark:border-amber-800/70 inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> Pending
-                </span>
+                {isLocked ? (
+                  <span className="bg-muted-surface text-body text-[11px] font-semibold px-2.5 py-1 rounded-md border border-line-strong inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-muted" /> Terkunci
+                  </span>
+                ) : (
+                  <span className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-amber-200 dark:border-amber-800/70 inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> Pending
+                  </span>
+                )}
               </div>
             </div>
 
@@ -388,95 +532,145 @@ export default function ApprovalTable({
 
               {/* Kolom 2: Bukti Foto */}
               <div className="space-y-3">
-                <h4 className="text-[11px] font-semibold text-muted uppercase tracking-wider">Bukti Foto (Klik untuk Galeri)</h4>
-                <div className="flex flex-col gap-2">
-                  {receipt && (
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openGallery(item, 'RECEIPT')}
-                        className="flex-1 bg-[#141413] text-white hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:text-[#141413] dark:hover:bg-[#E2E2DA] px-3 py-2 rounded-lg text-xs font-semibold transition-colors text-left truncate flex items-center"
-                      >
-                        <Receipt className="w-3.5 h-3.5 mr-2 shrink-0" /> Foto Bon / Struk (Wajib)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(receipt, `Bon_${item.id}.jpg`)}
-                        className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
-                        title="Unduh"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
+                <h4 className="text-[11px] font-semibold text-muted uppercase tracking-wider">
+                  {isLocked ? 'Bukti Foto (Terkunci)' : 'Bukti Foto (Klik untuk Galeri)'}
+                </h4>
+                {isLocked ? (
+                  <div className="bg-subtle border border-dashed border-line-strong rounded-xl p-4 flex flex-col items-center justify-center text-center min-h-[148px] gap-2">
+                    <div className="w-9 h-9 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-muted">
+                      <Lock className="w-4 h-4" />
                     </div>
-                  )}
-                  {ev1 && (
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openGallery(item, 'EVIDENCE_1')}
-                        className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
-                      >
-                        <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> KM Sebelum (Wajib)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(ev1, `KMSebelum_${item.id}.jpg`)}
-                        className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
-                        title="Unduh"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
+                    <div>
+                      <p className="text-xs font-bold text-ink">
+                        {totalAttachmentCount > 0
+                          ? `${totalAttachmentCount} Bukti Foto Terkunci`
+                          : 'Bukti Foto Terkunci'}
+                      </p>
+                      <p className="text-[11px] text-muted mt-1 leading-relaxed">
+                        Eviden akan terbuka otomatis setelah seluruh bon{' '}
+                        <strong className="text-body">{unlockedMonthFull}</strong> selesai diverifikasi.
+                      </p>
                     </div>
-                  )}
-                  {ev2 && (
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openGallery(item, 'EVIDENCE_2')}
-                        className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
-                      >
-                        <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> KM Sesudah (Wajib)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(ev2, `KMSesudah_${item.id}.jpg`)}
-                        className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
-                        title="Unduh"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                  {ev3 && (
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openGallery(item, 'EVIDENCE_3')}
-                        className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
-                      >
-                        <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> Eviden Tambahan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(ev3, `EvidenTambahan_${item.id}.jpg`)}
-                        className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
-                        title="Unduh"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                  {!receipt && !ev1 && !ev2 && !ev3 && (
-                    <span className="text-xs text-muted italic">Tidak ada lampiran foto</span>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {receipt && (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openGallery(item, 'RECEIPT')}
+                          className="flex-1 bg-[#141413] text-white hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:text-[#141413] dark:hover:bg-[#E2E2DA] px-3 py-2 rounded-lg text-xs font-semibold transition-colors text-left truncate flex items-center"
+                        >
+                          <Receipt className="w-3.5 h-3.5 mr-2 shrink-0" /> Foto Bon / Struk (Wajib)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(receipt, `Bon_${item.id}.jpg`)}
+                          className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
+                          title="Unduh"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {ev1 && (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openGallery(item, 'EVIDENCE_1')}
+                          className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
+                        >
+                          <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> KM Sebelum (Wajib)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(ev1, `KMSebelum_${item.id}.jpg`)}
+                          className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
+                          title="Unduh"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {ev2 && (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openGallery(item, 'EVIDENCE_2')}
+                          className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
+                        >
+                          <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> KM Sesudah (Wajib)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(ev2, `KMSesudah_${item.id}.jpg`)}
+                          className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
+                          title="Unduh"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {ev3 && (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openGallery(item, 'EVIDENCE_3')}
+                          className="flex-1 bg-surface text-ink hover:bg-muted-surface px-3 py-2 rounded-lg text-xs font-semibold border border-line-strong transition-colors text-left truncate flex items-center"
+                        >
+                          <Camera className="w-3.5 h-3.5 mr-2 shrink-0 text-muted" /> Eviden Tambahan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(ev3, `EvidenTambahan_${item.id}.jpg`)}
+                          className="bg-surface text-body hover:bg-muted-surface hover:text-ink px-2.5 py-2 rounded-lg border border-line-strong flex items-center justify-center transition-colors"
+                          title="Unduh"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {!receipt && !ev1 && !ev2 && !ev3 && (
+                      <span className="text-xs text-muted italic">Tidak ada lampiran foto</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Kolom 3: Nominal & Verifikasi */}
               <div className="space-y-3">
                 <h4 className="text-[11px] font-semibold text-muted uppercase tracking-wider">Nominal & Verifikasi</h4>
 
-                {editingId === item.id ? (
+                {isLocked ? (
+                  <div className="space-y-3">
+                    <div className="bg-subtle p-3.5 rounded-lg border border-line">
+                      <p className="text-[11px] text-muted font-medium mb-0.5">Nominal Diajukan</p>
+                      <p className="text-xl font-bold text-ink tabular-nums">{formatCurrency(item.amount)}</p>
+                    </div>
+                    <div className="bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg p-3 space-y-2.5">
+                      <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex items-start gap-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                        <span>
+                          Selesaikan dulu{' '}
+                          <strong className="tabular-nums">{unlockedBucket?.count ?? ''} bon</strong> di{' '}
+                          <strong>{unlockedMonthFull}</strong> untuk memproses laporan ini.
+                        </span>
+                      </p>
+                      {activeUnlockedMonth && (
+                        <Link
+                          href={`/admin/approval?month=${activeUnlockedMonth}`}
+                          className="w-full py-2 px-3 rounded-lg bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+                        >
+                          <span>
+                            Periksa {unlockedMonthShort}
+                            {unlockedBucket ? ` (${unlockedBucket.count} Bon)` : ''}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ) : editingId === item.id ? (
                   <div className="space-y-3 bg-subtle p-3.5 rounded-lg border border-line">
                     <div>
                       <label className="text-xs text-body mb-1.5 block font-semibold">Koreksi Nominal (Rp)</label>
@@ -595,7 +789,8 @@ export default function ApprovalTable({
                 )}
               </div>
             </div>
-          </div>
+            </div>
+          </Fragment>
         );
       })}
     </div>

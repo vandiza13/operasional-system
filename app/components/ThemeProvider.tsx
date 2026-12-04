@@ -40,8 +40,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const isDark = document.documentElement.classList.contains('dark');
-    setThemeState(isDark ? 'dark' : 'light');
+    let resolved: Theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored === 'dark' || stored === 'light') {
+        resolved = stored;
+      } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        resolved = 'dark';
+      }
+    } catch {}
+    applyThemeToDom(resolved);
+    setThemeState(resolved);
     setMounted(true);
   }, []);
 

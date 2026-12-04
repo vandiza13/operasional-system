@@ -64,3 +64,44 @@ export function getMonthRangeWIB(monthStr?: string | null): {
 
   return { year, monthIndex, monthKey: target, startDate, endDate };
 }
+
+const MONTHS_FULL_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+const MONTHS_SHORT_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+/**
+ * Format kunci bulan "YYYY-MM" menjadi label Indonesia ("Nov 2026" atau "November 2026").
+ */
+export function formatMonthLabelID(monthKey: string, short: boolean = false): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) return monthKey;
+  const [yearStr, mStr] = monthKey.split('-');
+  const idx = parseInt(mStr, 10) - 1;
+  const names = short ? MONTHS_SHORT_ID : MONTHS_FULL_ID;
+  return `${names[idx] ?? mStr} ${yearStr}`;
+}

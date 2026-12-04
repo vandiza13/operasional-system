@@ -10,9 +10,34 @@ import { getVerifiedSession } from '@/lib/session';
 import { parsePositiveAmount } from '@/lib/security';
 import { generateSecureTempPassword } from '@/lib/password';
 import { logSecurityEvent } from '@/lib/audit';
+import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
+
+/**
+ * Cek apakah masih ada bon PENDING pada bulan kalender WIB yang lebih lama dari bon target.
+ * Mengembalikan label bulan tertua yang belum selesai (mis. "November 2026") atau null jika aman diproses.
+ */
+async function findOlderPendingMonthLabel(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  targetExpenseDate: Date
+): Promise<string | null> {
+  const targetMonthKey = getCurrentMonthWIB(targetExpenseDate);
+  const { startDate: targetMonthStart } = getMonthRangeWIB(targetMonthKey);
+
+  const olderPending = await tx.expense.findFirst({
+    where: {
+      status: ExpenseStatus.PENDING,
+      expenseDate: { lt: targetMonthStart },
+    },
+    orderBy: { expenseDate: 'asc' },
+    select: { expenseDate: true },
+  });
+
+  if (!olderPending) return null;
+  return formatMonthLabelID(getCurrentMonthWIB(olderPending.expenseDate));
+}
 
 // ============================================================================
-// 1. FUNGSI PERSETUJUAN (VERIFIKASI SATU PER SATU — ATOMIC PENDING STATE CHECK)
+// 1. FUNGSI PERSETUJUAN (VERIFIKASI SATU PER SATU — ATOMIC PENDING & URUT BULAN)
 // ============================================================================
 
 export async function approveReimbursement(formData: FormData) {
@@ -38,25 +63,51 @@ export async function approveReimbursement(formData: FormData) {
       validatedAmount = parsed;
     }
 
-    // Atomic state transition: ONLY approve if currently PENDING (prevents re-approving PAID claims)
-    const updated = await prisma.expense.updateMany({
-      where: { id, status: ExpenseStatus.PENDING },
-      data: {
-        status: ExpenseStatus.APPROVED,
-        approvedAt: new Date(),
-        approvedById: session.userId,
-        ...(validatedAmount !== undefined ? { amount: validatedAmount } : {}),
-      },
+    const outcome = await prisma.$transaction(async (tx) => {
+      const expense = await tx.expense.findUnique({
+        where: { id },
+        select: { id: true, status: true, expenseDate: true },
+      });
+
+      if (!expense || expense.status !== ExpenseStatus.PENDING) {
+        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+      }
+
+      // Kunci tutup buku berurutan: wajib selesaikan bulan pending yang lebih lama terlebih dahulu
+      const olderMonthLabel = await findOlderPendingMonthLabel(tx, expense.expenseDate);
+      if (olderMonthLabel) {
+        return {
+          ok: false,
+          message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+        };
+      }
+
+      // Atomic state transition: ONLY approve if currently PENDING (prevents re-approving PAID claims)
+      const updated = await tx.expense.updateMany({
+        where: { id, status: ExpenseStatus.PENDING },
+        data: {
+          status: ExpenseStatus.APPROVED,
+          approvedAt: new Date(),
+          approvedById: session.userId,
+          ...(validatedAmount !== undefined ? { amount: validatedAmount } : {}),
+        },
+      });
+
+      if (updated.count !== 1) {
+        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+      }
+
+      return { ok: true, message: 'Laporan berhasil disetujui.' };
     });
 
-    if (updated.count === 0) {
-      return { success: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message };
     }
 
     revalidatePath('/admin');
     revalidatePath('/admin/approval');
     revalidatePath('/admin/queue');
-    return { success: true, message: 'Laporan berhasil disetujui.' };
+    return { success: true, message: outcome.message };
   } catch (error) {
     console.error('Failed to approve:', error);
     return { success: false, message: 'Gagal menyetujui laporan.' };
@@ -77,14 +128,23 @@ export async function rejectReimbursement(formData: FormData) {
       return { success: false, message: 'Unauthorized access.' };
     }
 
-    const rejected = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findUnique({
         where: { id },
-        select: { id: true, status: true, description: true },
+        select: { id: true, status: true, description: true, expenseDate: true },
       });
 
       if (!expense || expense.status !== ExpenseStatus.PENDING) {
-        return false;
+        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+      }
+
+      // Kunci tutup buku berurutan: wajib selesaikan bulan pending yang lebih lama terlebih dahulu
+      const olderMonthLabel = await findOlderPendingMonthLabel(tx, expense.expenseDate);
+      if (olderMonthLabel) {
+        return {
+          ok: false,
+          message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+        };
       }
 
       const currentDesc = expense.description || '';
@@ -100,16 +160,20 @@ export async function rejectReimbursement(formData: FormData) {
         },
       });
 
-      return updated.count === 1;
+      if (updated.count !== 1) {
+        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+      }
+
+      return { ok: true, message: 'Laporan berhasil ditolak.' };
     });
 
-    if (!rejected) {
-      return { success: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message };
     }
 
     revalidatePath('/admin');
     revalidatePath('/admin/approval');
-    return { success: true, message: 'Laporan berhasil ditolak.' };
+    return { success: true, message: outcome.message };
   } catch (error) {
     console.error('Failed to reject:', error);
     return { success: false, message: 'Gagal menolak laporan.' };
