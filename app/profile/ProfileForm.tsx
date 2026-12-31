@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, User, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, User, Lock, ShieldCheck, Loader2 } from 'lucide-react';
 
 export default function ProfileForm({
   user,
@@ -70,9 +70,9 @@ export default function ProfileForm({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
       {/* KARTU 1: DATA PROFIL UMUM */}
-      <div className="bg-surface rounded-xl p-6 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-line">
-          <div className="bg-muted-surface text-ink p-2 rounded-lg border border-line">
+      <div className="bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+        <div className="flex items-center gap-3 pb-4 mb-4 md:mb-5 border-b border-line">
+          <div className="bg-muted-surface text-ink p-2 rounded-xl md:rounded-lg border border-line">
             <User className="w-5 h-5" />
           </div>
           <div>
@@ -89,7 +89,7 @@ export default function ProfileForm({
               name="name"
               defaultValue={user.name}
               required
-              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors"
+              className="w-full h-12 md:h-auto px-3.5 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors"
             />
           </div>
 
@@ -97,10 +97,13 @@ export default function ProfileForm({
             <label className="block text-xs font-semibold text-body">Email Pendaftaran</label>
             <input
               type="email"
+              inputMode="email"
+              autoCapitalize="none"
+              autoCorrect="off"
               name="email"
               defaultValue={user.email}
               required
-              className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors"
+              className="w-full h-12 md:h-auto px-3.5 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors"
             />
           </div>
 
@@ -112,7 +115,7 @@ export default function ProfileForm({
                   type="text"
                   name="position"
                   defaultValue={user.position || ''}
-                  className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors"
+                  className="w-full h-12 md:h-auto px-3.5 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors"
                 />
               </div>
 
@@ -126,7 +129,7 @@ export default function ProfileForm({
                     onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ''); }}
                     name="nik"
                     defaultValue={user.nik || ''}
-                    className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium tabular-nums outline-none transition-colors"
+                    className="w-full h-12 md:h-auto px-3.5 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium tabular-nums outline-none transition-colors"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -138,7 +141,7 @@ export default function ProfileForm({
                     onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ''); }}
                     name="phone"
                     defaultValue={user.phone || ''}
-                    className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium tabular-nums outline-none transition-colors"
+                    className="w-full h-12 md:h-auto px-3.5 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium tabular-nums outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -149,18 +152,29 @@ export default function ProfileForm({
             <button
               type="submit"
               disabled={loadingProfile}
-              className="w-full py-2.5 px-5 rounded-lg text-white text-sm font-semibold bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] disabled:bg-line disabled:text-faint transition-colors flex items-center justify-center gap-2"
+              className={`btn-tactile w-full h-[50px] md:h-auto md:py-2.5 px-5 rounded-xl md:rounded-lg text-white text-sm font-semibold bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] disabled:opacity-80 transition-colors flex items-center justify-center gap-2 ${
+                loadingProfile ? 'btn-loading-sheen cursor-wait' : ''
+              }`}
             >
-              {loadingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
+              {loadingProfile ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Menyimpan...
+                </>
+              ) : (
+                'Simpan Perubahan'
+              )}
             </button>
           </div>
         </form>
       </div>
 
+      {/* PEMBATAS MOBILE ANTAR BAGIAN */}
+      <div className="md:hidden h-px bg-line my-1" />
+
       {/* KARTU 2: GANTI PASSWORD */}
-      <div className="bg-surface rounded-xl p-6 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-line">
-          <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 p-2 rounded-lg border border-amber-200 dark:border-amber-800/70">
+      <div className="bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+        <div className="flex items-center gap-3 pb-4 mb-4 md:mb-5 border-b border-line">
+          <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 p-2 rounded-xl md:rounded-lg border border-amber-200 dark:border-amber-800/70">
             <Lock className="w-5 h-5" />
           </div>
           <div>
@@ -178,9 +192,14 @@ export default function ProfileForm({
                 name="currentPassword"
                 required
                 placeholder="Masukkan password lama"
-                className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint"
+                className="w-full h-12 md:h-auto pl-3.5 pr-12 md:pr-10 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors placeholder:text-faint"
               />
-              <button type="button" onClick={() => setShowCurrentPwd((p) => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors">
+              <button
+                type="button"
+                onClick={() => setShowCurrentPwd((p) => !p)}
+                aria-label="Lihat password saat ini"
+                className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-lg absolute right-0.5 md:right-1 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors"
+              >
                 {showCurrentPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -196,9 +215,14 @@ export default function ProfileForm({
                 minLength={8}
                 maxLength={128}
                 placeholder="Minimal 8 karakter"
-                className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint"
+                className="w-full h-12 md:h-auto pl-3.5 pr-12 md:pr-10 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors placeholder:text-faint"
               />
-              <button type="button" onClick={() => setShowNewPwd((p) => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors">
+              <button
+                type="button"
+                onClick={() => setShowNewPwd((p) => !p)}
+                aria-label="Lihat password baru"
+                className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-lg absolute right-0.5 md:right-1 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors"
+              >
                 {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -214,9 +238,14 @@ export default function ProfileForm({
                 minLength={8}
                 maxLength={128}
                 placeholder="Ketik ulang password baru"
-                className="w-full pl-3.5 pr-10 py-2.5 bg-surface border border-line-strong rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-sm font-medium outline-none transition-colors placeholder:text-faint"
+                className="w-full h-12 md:h-auto pl-3.5 pr-12 md:pr-10 md:py-2.5 bg-surface border border-line-strong rounded-xl md:rounded-lg focus:border-ink focus:ring-2 focus:ring-ink/10 text-ink text-base md:text-sm font-medium outline-none transition-colors placeholder:text-faint"
               />
-              <button type="button" onClick={() => setShowConfirmPwd((p) => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors">
+              <button
+                type="button"
+                onClick={() => setShowConfirmPwd((p) => !p)}
+                aria-label="Lihat konfirmasi password"
+                className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-lg absolute right-0.5 md:right-1 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors"
+              >
                 {showConfirmPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -226,10 +255,19 @@ export default function ProfileForm({
             <button
               type="submit"
               disabled={loadingPassword}
-              className="w-full py-2.5 px-5 rounded-lg text-white text-sm font-semibold bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] disabled:bg-line disabled:text-faint transition-colors flex items-center justify-center gap-2"
+              className={`btn-tactile w-full h-[50px] md:h-auto md:py-2.5 px-5 rounded-xl md:rounded-lg text-white text-sm font-semibold bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] disabled:opacity-80 transition-colors flex items-center justify-center gap-2 ${
+                loadingPassword ? 'btn-loading-sheen cursor-wait' : ''
+              }`}
             >
-              <ShieldCheck className="w-4 h-4" />
-              {loadingPassword ? 'Memproses...' : 'Ubah Password'}
+              {loadingPassword ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Memproses...
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4" /> Ubah Password
+                </>
+              )}
             </button>
           </div>
         </form>

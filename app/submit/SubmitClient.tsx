@@ -35,6 +35,7 @@ import {
   Loader2,
   Car,
   Gauge,
+  ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getTodayDateWIB, formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
@@ -535,12 +536,12 @@ export default function SubmitClient({
   const selectedMonthName = MONTHS[parseInt(selMonth, 10) - 1];
 
   return (
-    <div className="min-h-screen bg-canvas flex flex-col font-sans pb-10">
+    <div className="min-h-dvh bg-canvas flex flex-col font-sans pb-24 sm:pb-10">
 
-      {/* HEADER SOLID ANTI-GLASS */}
-      <header className="bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 py-3.5 flex justify-between items-center">
+      {/* HEADER SOLID ANTI-GLASS (NATIVE APP BAR + SAFE AREA) */}
+      <header className="pt-safe bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 py-3 flex justify-between items-center">
         <div className="flex items-center gap-2.5">
-          <div className="bg-ink p-2 rounded-lg">
+          <div className="w-9 h-9 bg-ink rounded-xl flex items-center justify-center shrink-0">
             <FileText className="w-4 h-4 text-canvas" />
           </div>
           <div>
@@ -552,7 +553,7 @@ export default function SubmitClient({
           <ThemeToggle />
           <Link
             href="/profile"
-            className="flex items-center justify-center p-2 bg-surface hover:bg-muted-surface text-body hover:text-ink rounded-lg transition-colors border border-line"
+            className="hidden sm:flex btn-tactile items-center justify-center p-2 bg-surface hover:bg-muted-surface text-body hover:text-ink rounded-lg transition-colors border border-line"
             title="Profil Saya"
           >
             <User className="w-4 h-4" />
@@ -561,12 +562,15 @@ export default function SubmitClient({
         </div>
       </header>
 
-      <main className="flex-1 px-4 sm:px-6 py-5 md:py-7 flex justify-center w-full">
-        <div className="w-full max-w-lg space-y-5">
+      <main className="flex-1 px-4 sm:px-6 py-4 sm:py-7 flex justify-center w-full">
+        <div className="w-full max-w-lg space-y-4 sm:space-y-5">
 
-          {/* KARTU PROFIL TEKNISI */}
-          <div className="bg-surface rounded-xl p-4 sm:p-5 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-muted-surface rounded-lg flex items-center justify-center border border-line shrink-0">
+          {/* KARTU PROFIL TEKNISI (TAPPABLE KE /profile SEPERTI APLIKASI NATIVE) */}
+          <Link
+            href="/profile"
+            className="card-luxury bg-surface rounded-2xl sm:rounded-xl p-4 sm:p-5 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex items-center gap-3.5 group"
+          >
+            <div className="w-12 h-12 bg-muted-surface rounded-xl sm:rounded-lg flex items-center justify-center border border-line shrink-0">
               <Wrench className="w-5 h-5 text-body" />
             </div>
             <div className="flex-1 min-w-0">
@@ -577,10 +581,11 @@ export default function SubmitClient({
                 <span className="flex items-center gap-1"><Smartphone className="w-3.5 h-3.5 text-muted" /> {profile.phone || '-'}</span>
               </div>
             </div>
-          </div>
+            <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0" />
+          </Link>
 
-          {/* TAB NAVIGASI (CLEAN SEGMENTED CONTROL + SPRING INDICATOR) */}
-          <div className="grid grid-cols-3 bg-segmented p-1 rounded-xl border border-line">
+          {/* TAB NAVIGASI DESKTOP/TABLET (MOBILE PAKAI FIXED BOTTOM TAB BAR DI AREA JEMPOL) */}
+          <div className="hidden sm:grid grid-cols-3 bg-segmented p-1 rounded-xl border border-line">
             {[
               { key: 'form', label: 'Klaim', icon: <FileText className="w-4 h-4" /> },
               { key: 'stats', label: 'Statistik', icon: <BarChart2 className="w-4 h-4" /> },
@@ -946,7 +951,7 @@ export default function SubmitClient({
                   <button
                     type="submit"
                     disabled={loading || isAnyCompressing || isKmInvalid}
-                    className={`relative overflow-hidden btn-tactile w-full py-3 px-6 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-white font-semibold text-sm rounded-lg flex justify-center items-center gap-2 disabled:cursor-not-allowed ${
+                    className={`relative overflow-hidden btn-tactile w-full h-[52px] sm:h-auto sm:py-3 px-6 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-white font-semibold text-sm rounded-xl sm:rounded-lg flex justify-center items-center gap-2 disabled:cursor-not-allowed ${
                       loading || isAnyCompressing
                         ? 'btn-loading-sheen opacity-95'
                         : 'disabled:bg-line disabled:text-faint'
@@ -1242,6 +1247,50 @@ export default function SubmitClient({
         </div>
       </main>
 
+      {/* MOBILE NATIVE BOTTOM TAB BAR (THUMB-ZONE NAVIGATION) */}
+      <nav
+        aria-label="Navigasi Portal Teknisi"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line px-3 pt-1.5 pb-safe shadow-[0_-6px_22px_rgba(20,20,19,0.06)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
+      >
+        <div className="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+          {[
+            { key: 'form', label: 'Klaim', icon: <FileText className="w-5 h-5" /> },
+            { key: 'stats', label: 'Statistik', icon: <BarChart2 className="w-5 h-5" /> },
+            { key: 'history', label: 'Riwayat', icon: <List className="w-5 h-5" /> },
+          ].map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key as any);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative btn-tactile flex flex-col items-center justify-center py-2 px-2 rounded-xl transition-colors ${
+                  isActive ? 'text-ink' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {isActive && (
+                  <m.span
+                    layoutId="submit-mobile-tab-pill"
+                    transition={LUXURY_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-xl bg-muted-surface border border-line"
+                  />
+                )}
+                <span className="relative z-10 flex items-center justify-center mb-1">
+                  {tab.icon}
+                </span>
+                <span className={`relative z-10 text-[11px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       {previewLightbox && (
         <ImageLightbox
           images={previewLightbox.images}
@@ -1474,13 +1523,16 @@ function EditClaimModal({
     <ModalPortal onClose={submitting ? undefined : onClose}>
       <div
         onClick={() => { if (!submitting) onClose(); }}
-        className="luxury-backdrop-in fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+        className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+          className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-lg shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-2xl overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col"
         >
-          <div className="px-6 py-4 border-b border-line flex justify-between items-center shrink-0">
+          <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1 rounded-full bg-line-strong" />
+          </div>
+          <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex justify-between items-center shrink-0">
             <div>
               <h3 className="text-base font-bold text-ink flex items-center gap-2">
                 <Edit2 className="w-4 h-4 text-body" /> Edit Bon Laporan
@@ -1699,11 +1751,11 @@ function EditClaimModal({
             )}
           </div>
 
-          <div className="px-6 py-4 border-t border-line bg-subtle shrink-0 flex justify-end gap-2.5">
-            <button type="button" disabled={submitting} onClick={onClose} className="px-4 py-2 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-lg transition-colors disabled:opacity-50">
+          <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2.5">
+            <button type="button" disabled={submitting} onClick={onClose} className="btn-tactile h-12 sm:h-auto sm:py-2 px-4 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-xl sm:rounded-lg transition-colors disabled:opacity-50">
               Batal
             </button>
-            <button type="submit" form="editForm" disabled={loading || submitting || compressingCount > 0 || Boolean(loadError) || isKmInvalid} className={`btn-tactile px-5 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-lg transition-colors flex items-center gap-2 disabled:opacity-60 ${submitting || compressingCount > 0 ? 'btn-loading-sheen !opacity-90 cursor-wait' : ''}`}>
+            <button type="submit" form="editForm" disabled={loading || submitting || compressingCount > 0 || Boolean(loadError) || isKmInvalid} className={`btn-tactile h-12 sm:h-auto sm:py-2 px-5 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-xl sm:rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60 ${submitting || compressingCount > 0 ? 'btn-loading-sheen !opacity-90 cursor-wait' : ''}`}>
               {submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Menyimpan...</> : compressingCount > 0 ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Memproses Foto...</> : 'Simpan Perbaikan'}
             </button>
           </div>
@@ -1773,13 +1825,16 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
       <ModalPortal onClose={lightboxIndex !== null ? undefined : onClose}>
         <div
           onClick={onClose}
-          className="luxury-backdrop-in fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+          className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+            className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-lg shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-2xl overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col"
           >
-            <div className="px-6 py-4 border-b border-line flex justify-between items-center shrink-0">
+            <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+              <div className="w-10 h-1 rounded-full bg-line-strong" />
+            </div>
+            <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex justify-between items-center shrink-0">
               <div>
                 <h3 className="text-base font-bold text-ink flex items-center gap-2">
                   <List className="w-4 h-4 text-body" /> Detail Laporan Klaim
@@ -1916,8 +1971,8 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-line bg-subtle shrink-0 flex justify-end">
-              <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-lg transition-colors">
+            <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle shrink-0 flex justify-end">
+              <button type="button" onClick={onClose} className="btn-tactile w-full sm:w-auto h-12 sm:h-auto sm:py-2 px-4 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-xl sm:rounded-lg transition-colors">
                 Tutup Detail
               </button>
             </div>

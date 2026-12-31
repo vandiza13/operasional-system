@@ -59,12 +59,15 @@ export default function TopUpModal({
         <ModalPortal onClose={isLoading ? undefined : () => setIsOpen(false)}>
           <div
             onClick={() => { if (!isLoading) setIsOpen(false); }}
-            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="luxury-modal-in bg-surface border border-line rounded-2xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-[0_20px_50px_rgba(20,20,19,0.16)] relative"
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl px-5 pt-3 pb-safe-lg sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-[0_20px_50px_rgba(20,20,19,0.16)] relative"
             >
+              <div className="sm:hidden pb-3 flex justify-center">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-muted-surface border border-line flex items-center justify-center text-ink">
@@ -125,14 +128,14 @@ export default function TopUpModal({
                     type="button"
                     disabled={isLoading}
                     onClick={() => setIsOpen(false)}
-                    className="btn-tactile flex-1 bg-surface hover:bg-muted-surface text-ink border border-line-strong px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50"
+                    className="btn-tactile flex-1 h-12 sm:h-auto sm:py-2.5 bg-surface hover:bg-muted-surface text-ink border border-line-strong px-4 rounded-xl sm:rounded-lg text-sm font-semibold transition-colors disabled:opacity-50"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={isLoading}
-                    className={`btn-tactile flex-1 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-80 disabled:cursor-wait ${
+                    className={`btn-tactile flex-1 h-12 sm:h-auto sm:py-2.5 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] px-4 rounded-xl sm:rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-80 disabled:cursor-wait ${
                       isLoading ? 'btn-loading-sheen' : ''
                     }`}
                   >

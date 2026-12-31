@@ -59,7 +59,7 @@ export default function MonthFilter() {
   const monthName = MONTHS[parseInt(monthStr, 10) - 1];
 
   return (
-    <div ref={containerRef} className="relative z-40">
+    <div ref={containerRef} className="relative z-20">
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}

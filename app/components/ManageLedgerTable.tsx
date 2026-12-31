@@ -372,13 +372,16 @@ export default function ManageLedgerTable({
         <ModalPortal onClose={isSubmitting ? undefined : () => setIsAddingMode(false)}>
           <div
             onClick={() => { if (!isSubmitting) setIsAddingMode(false); }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-surface border border-line rounded-2xl w-full max-w-md shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-md shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
             >
-              <div className="px-6 py-4 border-b border-line flex items-center justify-between shrink-0">
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center justify-between shrink-0">
                 <div>
                   <h3 className="text-base font-bold text-ink">
                     Top-Up Saldo Kas{multiBranchEnabled && branchName ? ` — ${branchName}` : ''}
@@ -432,12 +435,14 @@ export default function ManageLedgerTable({
                 </form>
               </div>
 
-              <div className="px-6 py-4 border-t border-line bg-subtle shrink-0">
+              <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle shrink-0">
                 <button
                   type="submit"
                   form="addLedgerForm"
                   disabled={isSubmitting}
-                  className="w-full px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  className={`btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold rounded-xl sm:rounded-lg transition-colors disabled:opacity-80 flex items-center justify-center gap-2 ${
+                    isSubmitting ? 'btn-loading-sheen' : ''
+                  }`}
                 >
                   {isSubmitting ? (
                     <>
@@ -459,13 +464,16 @@ export default function ManageLedgerTable({
         <ModalPortal onClose={isUpdating ? undefined : () => setEditingLedger(null)}>
           <div
             onClick={() => { if (!isUpdating) setEditingLedger(null); }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-surface border border-line rounded-2xl w-full max-w-md shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-md shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
             >
-              <div className="px-6 py-4 border-b border-line flex items-center justify-between shrink-0">
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center justify-between shrink-0">
                 <div>
                   <h3 className="text-base font-bold text-ink">Edit Transaksi Kas</h3>
                   <p className="text-xs text-muted mt-0.5 tabular-nums">ID: {editingLedger.id.substring(0, 8)}...</p>
@@ -514,12 +522,12 @@ export default function ManageLedgerTable({
                 </form>
               </div>
 
-              <div className="px-6 py-4 border-t border-line bg-subtle grid grid-cols-2 gap-3 shrink-0">
+              <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle grid grid-cols-2 gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingLedger(null)}
                   disabled={isUpdating}
-                  className="w-full px-4 py-2.5 bg-surface hover:bg-muted-surface text-ink border border-line-strong text-sm font-semibold rounded-lg transition-colors disabled:opacity-50"
+                  className="btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 bg-surface hover:bg-muted-surface text-ink border border-line-strong text-sm font-semibold rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
                 >
                   Batal
                 </button>
@@ -527,7 +535,9 @@ export default function ManageLedgerTable({
                   type="submit"
                   form="editLedgerForm"
                   disabled={isUpdating}
-                  className="w-full px-4 py-2.5 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  className={`btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-sm font-semibold rounded-xl sm:rounded-lg transition-colors disabled:opacity-80 flex items-center justify-center gap-2 ${
+                    isUpdating ? 'btn-loading-sheen' : ''
+                  }`}
                 >
                   {isUpdating ? (
                     <>

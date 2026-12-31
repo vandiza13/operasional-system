@@ -60,14 +60,19 @@ export default function ConfirmModal({
     <ModalPortal onClose={loading ? undefined : onClose}>
       <div
         onClick={() => { if (!loading) onClose(); }}
-        className="luxury-backdrop-in fixed inset-0 z-[110] flex items-center justify-center p-4 bg-stone-950/50"
+        className="luxury-backdrop-in fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-md shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
+          className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-md shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
         >
+          {/* Mobile Grabber Handle */}
+          <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1 rounded-full bg-line-strong" />
+          </div>
+
           {/* Header */}
-          <div className="px-6 py-5 border-b border-line flex items-center justify-between gap-3 shrink-0">
+          <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-5 border-b border-line flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${variantStyles.iconWrap}`}>
                 {variantStyles.icon}
@@ -94,12 +99,12 @@ export default function ConfirmModal({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 border-t border-line bg-subtle grid grid-cols-2 gap-3 shrink-0">
+          <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle grid grid-cols-2 gap-3 shrink-0">
             <button
               type="button"
               disabled={loading}
               onClick={onClose}
-              className="btn-tactile w-full px-4 py-2.5 bg-surface hover:bg-muted-surface text-ink border border-line-strong font-semibold text-sm rounded-lg transition-colors disabled:opacity-50"
+              className="btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 bg-surface hover:bg-muted-surface text-ink border border-line-strong font-semibold text-sm rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
             >
               {cancelText}
             </button>
@@ -107,7 +112,7 @@ export default function ConfirmModal({
               type="button"
               disabled={loading}
               onClick={onConfirm}
-              className={`btn-tactile w-full px-4 py-2.5 font-semibold text-sm rounded-lg transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center justify-center gap-2 ${variantStyles.btn} ${
+              className={`btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 font-semibold text-sm rounded-xl sm:rounded-lg transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center justify-center gap-2 ${variantStyles.btn} ${
                 loading ? 'btn-loading-sheen' : ''
               }`}
             >

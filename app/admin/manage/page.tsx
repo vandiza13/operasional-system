@@ -111,7 +111,7 @@ export default async function ManageClaimsPage(props: {
   return (
     <div className="space-y-6">
       {/* HEADER PAGE */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-5 relative z-40">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-5 relative z-20">
         <div>
           <h2 className="text-2xl font-bold text-ink tracking-tight flex items-center gap-2.5">
             <Receipt className="w-6 h-6 text-body" /> Kelola Semua Bon

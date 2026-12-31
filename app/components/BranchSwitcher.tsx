@@ -67,7 +67,7 @@ export default function BranchSwitcher({
         {helperText && <p className="text-[11px] text-muted">{helperText}</p>}
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
         {options.map((opt) => {
           const isActive = activeParam === opt.param;
           const isSwitchingToThis = pendingParam === opt.param && selectedParam !== opt.param;

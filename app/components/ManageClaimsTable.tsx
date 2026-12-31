@@ -787,13 +787,16 @@ export default function ManageClaimsTable({
         <ModalPortal onClose={isDeleting ? undefined : () => setDeletingTarget(null)}>
           <div
             onClick={() => { if (!isDeleting) setDeletingTarget(null); }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-surface border border-line rounded-2xl w-full max-w-md shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-md shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
             >
-              <div className="px-6 py-4 border-b border-line flex items-center gap-3">
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
                 </div>
@@ -846,13 +849,16 @@ export default function ManageClaimsTable({
         <ModalPortal onClose={isUpdating ? undefined : () => setEditingClaim(null)}>
           <div
             onClick={() => { if (!isUpdating) setEditingClaim(null); }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-surface border border-line rounded-2xl w-full max-w-lg shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-lg shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-[0_20px_50px_rgba(20,20,19,0.16)] flex flex-col max-h-[90dvh] overflow-hidden"
             >
-              <div className="px-6 py-4 border-b border-line flex items-center justify-between shrink-0">
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center justify-between shrink-0">
                 <div>
                   <h3 className="text-base font-bold text-ink">Edit Data Bon</h3>
                   <p className="text-xs text-muted mt-0.5 tabular-nums">

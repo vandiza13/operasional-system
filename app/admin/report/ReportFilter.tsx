@@ -113,7 +113,7 @@ export default function ReportFilter() {
       </div>
 
       {/* FILTER TANGGAL */}
-      <div ref={containerRef} className="relative z-40 w-full sm:w-auto h-[44px]">
+      <div ref={containerRef} className="relative z-20 w-full sm:w-auto h-[44px]">
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
