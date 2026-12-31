@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
+import { cookies } from "next/headers";
 import "./globals.css";
 import RegisterSW from './components/RegisterSW';
-import { ThemeProvider } from './components/ThemeProvider';
+import { ThemeProvider, type Theme } from './components/ThemeProvider';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -34,33 +34,24 @@ export const metadata: Metadata = {
   },
 };
 
-const themeInitScript = `
-(function(){
-  try {
-    var stored = localStorage.getItem('ops-theme');
-    var isDark = stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-      var m = document.querySelector('meta[name="theme-color"]');
-      if (m) m.setAttribute('content', '#0C0C0B');
-    }
-  } catch (e) {}
-})();
-`;
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const savedTheme = cookieStore.get('ops-theme')?.value;
+  const initialTheme: Theme = savedTheme === 'dark' ? 'dark' : 'light';
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" suppressHydrationWarning>
+    <html
+      lang="id"
+      className={initialTheme === 'dark' ? 'dark' : undefined}
+      suppressHydrationWarning
+    >
       <head>
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} relative min-h-screen antialiased bg-canvas text-ink`}>
-        <Script id="theme-init" strategy="beforeInteractive">
-          {themeInitScript}
-        </Script>
         <RegisterSW />
-        <ThemeProvider>
+        <ThemeProvider initialTheme={initialTheme}>
           {children}
         </ThemeProvider>
       </body>

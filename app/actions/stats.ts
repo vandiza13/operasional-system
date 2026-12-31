@@ -80,6 +80,8 @@ export interface ClaimHistory {
   expenseDate: Date;
   categoryId: string;
   categoryName: string;
+  branchId: string | null;
+  branchName: string | null;
   amount: number;
   status: string;
   description: string | null;
@@ -117,6 +119,9 @@ export async function getTechnicianClaims(month?: string): Promise<ClaimHistory[
       include: {
         category: {
           select: { name: true }
+        },
+        branch: {
+          select: { id: true, name: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -143,6 +148,8 @@ export async function getTechnicianClaims(month?: string): Promise<ClaimHistory[
         expenseDate: expense.expenseDate,
         categoryId: expense.categoryId,
         categoryName: expense.category.name,
+        branchId: expense.branch?.id ?? null,
+        branchName: expense.branch?.name ?? null,
         amount: Number(expense.amount),
         status: expense.status,
         description: expense.description,

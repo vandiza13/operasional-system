@@ -6,6 +6,12 @@ import { getVerifiedSession } from '@/lib/session';
 import { getMonthRangeWIB } from '@/lib/date-wib';
 import { sanitizeExcelCell, isValidBlobUrl } from '@/lib/security';
 import { checkActionRateLimit } from '@/lib/rate-limit';
+import {
+  getSystemBranchConfig,
+  resolveBranchContext,
+  LEGACY_BRANCH_LABEL,
+  slugifyBranchFilename,
+} from '@/lib/branch';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +42,10 @@ export async function GET(req: NextRequest) {
     const endDateParam = searchParams.get('endDate')?.trim() || null;
     const monthParam = searchParams.get('month')?.trim() || null;
     const statusParam = searchParams.get('status')?.trim() || null;
+    const branchParam = searchParams.get('branch')?.trim() || null;
+
+    const branchConfig = await getSystemBranchConfig();
+    const branchCtx = resolveBranchContext(branchConfig, branchParam);
 
     let startDate: Date;
     let endDate: Date;
@@ -65,6 +75,7 @@ export async function GET(req: NextRequest) {
         gte: startDate,
         lte: endDate,
       },
+      ...(branchConfig.multiBranchEnabled ? { branchId: branchCtx.branchId } : {}),
     };
 
     if (statusParam && statusParam !== 'ALL') {
@@ -85,6 +96,7 @@ export async function GET(req: NextRequest) {
       include: {
         user: { select: { name: true, nik: true, position: true, phone: true } },
         category: { select: { name: true } },
+        branch: { select: { name: true } },
         approver: { select: { name: true } },
         attachments: {
           where: { type: 'RECEIPT' },
@@ -106,6 +118,7 @@ export async function GET(req: NextRequest) {
       { header: 'No', key: 'no', width: 5 },
       { header: 'Tanggal Bon', key: 'date', width: 14 },
       { header: 'Waktu Input', key: 'createdAt', width: 22 },
+      ...(branchConfig.multiBranchEnabled ? [{ header: 'Branch', key: 'branch', width: 20 }] : []),
       { header: 'Nama Teknisi', key: 'technician', width: 25 },
       { header: 'NIK', key: 'nik', width: 15 },
       { header: 'Posisi/Jabatan', key: 'position', width: 20 },
@@ -158,6 +171,9 @@ export async function GET(req: NextRequest) {
         no: index + 1,
         date: formattedExpenseDate,
         createdAt: formattedCreatedAt,
+        ...(branchConfig.multiBranchEnabled
+          ? { branch: sanitizeExcelCell(item.branch?.name || LEGACY_BRANCH_LABEL) }
+          : {}),
         technician: sanitizeExcelCell(item.user?.name || 'Unknown'),
         nik: sanitizeExcelCell(item.user?.nik || '-'),
         position: sanitizeExcelCell(item.user?.position || '-'),
@@ -202,7 +218,10 @@ export async function GET(req: NextRequest) {
           timeZone: 'Asia/Jakarta',
         })
         .replace(/[^0-9]/g, '');
-    const fileName = `Laporan-OpsClaim-${formatDateForFile(startDate)}-${formatDateForFile(endDate)}.xlsx`;
+    const branchFilePart = branchConfig.multiBranchEnabled
+      ? `-${slugifyBranchFilename(branchCtx.shortBranchName)}`
+      : '';
+    const fileName = `Laporan-OpsClaim${branchFilePart}-${formatDateForFile(startDate)}-${formatDateForFile(endDate)}.xlsx`;
 
     return new NextResponse(buffer, {
       headers: {

@@ -21,6 +21,7 @@ import {
   MonitorDot,
   ChevronDown,
   UserCircle,
+  Building2,
 } from 'lucide-react';
 
 export default function AdminClientLayout({
@@ -63,6 +64,7 @@ export default function AdminClientLayout({
 
   // Menu Khusus (Hanya untuk SUPER_ADMIN)
   const superAdminMenuItems = [
+    { name: 'Branch & Mode', shortName: 'Branch', path: '/admin/branches', icon: <Building2 className="w-4 h-4" /> },
     { name: 'Manajemen User', shortName: 'Users', path: '/admin/users', icon: <ShieldCheck className="w-4 h-4" /> },
     { name: 'Kategori Biaya', shortName: 'Kategori', path: '/admin/categories', icon: <Folder className="w-4 h-4" /> },
     { name: 'Manajemen Saldo', shortName: 'Saldo', path: '/admin/ledger', icon: <Wallet className="w-4 h-4" /> },

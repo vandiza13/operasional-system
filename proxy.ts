@@ -5,6 +5,7 @@ import { decrypt } from '@/lib/session-crypto';
 const SUPER_ADMIN_ONLY_PATHS = [
   '/admin/users',
   '/admin/categories',
+  '/admin/branches',
   '/admin/ledger',
   '/admin/manage',
   '/admin/reset',

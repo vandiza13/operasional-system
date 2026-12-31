@@ -494,7 +494,7 @@ export default function QueueListClient({ payoutsArray, currentBalance }: { payo
               </thead>
               <tbody className="divide-y divide-line">
                 {filteredPayouts.map((item, index) => (
-                  <QueueRowDesktop key={item.technicianId} item={item} index={index} currentBalance={currentBalance} />
+                  <QueueRowDesktop key={item.groupKey || item.technicianId} item={item} index={index} currentBalance={currentBalance} />
                 ))}
               </tbody>
             </table>
@@ -502,7 +502,7 @@ export default function QueueListClient({ payoutsArray, currentBalance }: { payo
 
           <div className="md:hidden flex flex-col gap-3.5">
             {filteredPayouts.map((item, index) => (
-              <QueueCardMobile key={item.technicianId} item={item} index={index} currentBalance={currentBalance} />
+              <QueueCardMobile key={item.groupKey || item.technicianId} item={item} index={index} currentBalance={currentBalance} />
             ))}
           </div>
         </>

@@ -11,14 +11,17 @@ import { parsePositiveAmount } from '@/lib/security';
 import { generateSecureTempPassword } from '@/lib/password';
 import { logSecurityEvent } from '@/lib/audit';
 import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
+import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Cek apakah masih ada bon PENDING pada bulan kalender WIB yang lebih lama dari bon target.
- * Mengembalikan label bulan tertua yang belum selesai (mis. "November 2026") atau null jika aman diproses.
+ * Saat Mode Multi-Branch aktif, pengecekan dilakukan per branch agar operasional antar cabang terisolasi.
  */
 async function findOlderPendingMonthLabel(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
-  targetExpenseDate: Date
+  targetExpenseDate: Date,
+  branchId: string | null,
+  multiBranchEnabled: boolean
 ): Promise<string | null> {
   const targetMonthKey = getCurrentMonthWIB(targetExpenseDate);
   const { startDate: targetMonthStart } = getMonthRangeWIB(targetMonthKey);
@@ -26,6 +29,7 @@ async function findOlderPendingMonthLabel(
   const olderPending = await tx.expense.findFirst({
     where: {
       status: ExpenseStatus.PENDING,
+      ...(multiBranchEnabled ? { branchId } : {}),
       expenseDate: { lt: targetMonthStart },
     },
     orderBy: { expenseDate: 'asc' },
@@ -63,18 +67,25 @@ export async function approveReimbursement(formData: FormData) {
       validatedAmount = parsed;
     }
 
+    const branchConfig = await getSystemBranchConfig();
+
     const outcome = await prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findUnique({
         where: { id },
-        select: { id: true, status: true, expenseDate: true },
+        select: { id: true, status: true, expenseDate: true, branchId: true },
       });
 
       if (!expense || expense.status !== ExpenseStatus.PENDING) {
         return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      // Kunci tutup buku berurutan: wajib selesaikan bulan pending yang lebih lama terlebih dahulu
-      const olderMonthLabel = await findOlderPendingMonthLabel(tx, expense.expenseDate);
+      // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
+      const olderMonthLabel = await findOlderPendingMonthLabel(
+        tx,
+        expense.expenseDate,
+        expense.branchId,
+        branchConfig.multiBranchEnabled
+      );
       if (olderMonthLabel) {
         return {
           ok: false,
@@ -128,18 +139,25 @@ export async function rejectReimbursement(formData: FormData) {
       return { success: false, message: 'Unauthorized access.' };
     }
 
+    const branchConfig = await getSystemBranchConfig();
+
     const outcome = await prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findUnique({
         where: { id },
-        select: { id: true, status: true, description: true, expenseDate: true },
+        select: { id: true, status: true, description: true, expenseDate: true, branchId: true },
       });
 
       if (!expense || expense.status !== ExpenseStatus.PENDING) {
         return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      // Kunci tutup buku berurutan: wajib selesaikan bulan pending yang lebih lama terlebih dahulu
-      const olderMonthLabel = await findOlderPendingMonthLabel(tx, expense.expenseDate);
+      // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
+      const olderMonthLabel = await findOlderPendingMonthLabel(
+        tx,
+        expense.expenseDate,
+        expense.branchId,
+        branchConfig.multiBranchEnabled
+      );
       if (olderMonthLabel) {
         return {
           ok: false,
@@ -184,7 +202,7 @@ export async function rejectReimbursement(formData: FormData) {
 // 2. FUNGSI SALDO & PENCAIRAN (DENGAN OTORISASI & LOCKING ATOMIK ANTI DOUBLE-PAYOUT)
 // ============================================================================
 
-export async function getCurrentBalance() {
+export async function getCurrentBalance(branchId: string | null = null) {
   try {
     const session = await getVerifiedSession();
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
@@ -192,6 +210,7 @@ export async function getCurrentBalance() {
     }
 
     const lastLedger = await prisma.operationalLedger.findFirst({
+      where: { branchId: branchId ?? null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return lastLedger ? Number(lastLedger.balance) : 0;
@@ -204,20 +223,49 @@ export async function getCurrentBalance() {
 export async function topUpLedger(formData: FormData) {
   const amountStr = formData.get('amount') as string;
   const description = ((formData.get('description') as string) || '').trim().slice(0, 500);
+  const rawBranchParam = ((formData.get('branchId') as string | null) || '').trim();
 
   try {
     const amount = parsePositiveAmount(amountStr);
     if (amount === null) return { success: false, message: 'Nominal tidak valid!' };
 
-    const session = await getVerifiedSession();
+    const [session, branchConfig] = await Promise.all([
+      getVerifiedSession(),
+      getSystemBranchConfig(),
+    ]);
     if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
       return { success: false, message: 'Unauthorized access.' };
     }
 
+    let targetBranchId: string | null = null;
+    if (branchConfig.multiBranchEnabled) {
+      if (!rawBranchParam) {
+        return { success: false, message: 'Branch tujuan Top-Up wajib dipilih!' };
+      }
+      if (rawBranchParam === LEGACY_BRANCH_PARAM) {
+        targetBranchId = null;
+      } else {
+        const matched = branchConfig.branches.find((b) => b.id === rawBranchParam);
+        if (!matched) {
+          return { success: false, message: 'Branch tujuan tidak valid.' };
+        }
+        targetBranchId = matched.id;
+      }
+    }
+
     const createdLedger = await prisma.$transaction(async (tx) => {
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
+      const lastLedgers =
+        targetBranchId !== null
+          ? await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId = ${targetBranchId}
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `
+          : await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId IS NULL
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `;
       const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
       const newBalance = currentBalance + amount;
 
@@ -228,6 +276,7 @@ export async function topUpLedger(formData: FormData) {
           balance: newBalance,
           description: description || 'Top-Up Saldo Operasional',
           createdBy: session.userId,
+          branchId: targetBranchId,
         },
         select: { id: true, balance: true },
       });
@@ -239,7 +288,7 @@ export async function topUpLedger(formData: FormData) {
       action: 'LEDGER_TOP_UP',
       targetType: 'OperationalLedger',
       targetId: createdLedger.id,
-      details: { amount, newBalance: Number(createdLedger.balance) },
+      details: { amount, newBalance: Number(createdLedger.balance), branchId: targetBranchId },
     });
 
     revalidatePath('/admin');
@@ -286,17 +335,47 @@ export async function payoutTechnician(formData: FormData) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Kunci baris saldo terbaru LEBIH DULU sebelum membaca bon agar seluruh pencairan terserialisasi
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
+      // 0. Tentukan branch target dari bon terpilih & pastikan tidak mencampur 2 branch dalam 1 pencairan
+      const branchScopeRows = await tx.expense.findMany({
+        where: {
+          userId: technicianId,
+          status: ExpenseStatus.APPROVED,
+          id: { in: expenseIds },
+        },
+        select: { branchId: true },
+      });
+
+      if (branchScopeRows.length === 0) {
+        throw new Error('CONFLICT: Tidak ada bon valid yang siap dicairkan.');
+      }
+
+      const uniqueBranchIds = new Set(branchScopeRows.map((r) => r.branchId ?? null));
+      if (uniqueBranchIds.size > 1) {
+        throw new Error('CONFLICT: Bon dari branch berbeda tidak boleh dicairkan dalam satu transaksi.');
+      }
+      const targetBranchId = branchScopeRows[0].branchId ?? null;
+
+      // 1. Kunci baris saldo terbaru KHUSUS BRANCH INI sebelum membaca ulang bon (isolasi kas + anti double-payout)
+      const lastLedgers =
+        targetBranchId !== null
+          ? await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId = ${targetBranchId}
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `
+          : await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId IS NULL
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `;
       const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
 
-      // 2. Ambil bon APPROVED setelah kunci aktif
+      // 2. Ambil bon APPROVED KHUSUS BRANCH INI setelah kunci aktif
       const approvedExpenses = await tx.expense.findMany({
         where: {
           userId: technicianId,
           status: ExpenseStatus.APPROVED,
+          branchId: targetBranchId,
           id: { in: expenseIds },
         },
         select: { id: true, amount: true },
@@ -312,22 +391,24 @@ export async function payoutTechnician(formData: FormData) {
         throw new Error(`Saldo Operasional tidak cukup! (Sisa: Rp ${currentBalance.toLocaleString('id-ID')})`);
       }
 
-      // 3. Buat Batch Pencairan
+      // 3. Buat Batch Pencairan terikat ke branch target
       const payoutBatch = await tx.payoutBatch.create({
         data: {
           technicianId,
           totalAmount: totalPayout,
           paidById: session.userId,
+          branchId: targetBranchId,
         },
       });
 
-      // 4. Atomic claim update: wajib pastikan status masih APPROVED & jumlah baris cocok 100%
+      // 4. Atomic claim update: wajib pastikan status masih APPROVED & branchId cocok 100%
       const validExpenseIds = approvedExpenses.map((e) => e.id);
       const updatedExpenses = await tx.expense.updateMany({
         where: {
           id: { in: validExpenseIds },
           userId: technicianId,
           status: ExpenseStatus.APPROVED,
+          branchId: targetBranchId,
         },
         data: {
           status: ExpenseStatus.PAID,
@@ -341,7 +422,7 @@ export async function payoutTechnician(formData: FormData) {
         throw new Error('CONFLICT: Sebagian bon sudah dicairkan atau berubah status. Silakan muat ulang.');
       }
 
-      // 5. Potong Buku Kas
+      // 5. Potong Buku Kas KHUSUS BRANCH INI
       const newBalance = currentBalance - totalPayout;
       const refSuffix = paymentReference ? ` [Ref: ${paymentReference}]` : '';
       await tx.operationalLedger.create({
@@ -352,10 +433,11 @@ export async function payoutTechnician(formData: FormData) {
           description: `Pencairan gabungan (${approvedExpenses.length} Bon) untuk Teknisi${refSuffix}`,
           createdBy: session.userId,
           payoutBatchId: payoutBatch.id,
+          branchId: targetBranchId,
         },
       });
 
-      return { payoutBatchId: payoutBatch.id, totalPayout, count: approvedExpenses.length, newBalance };
+      return { payoutBatchId: payoutBatch.id, totalPayout, count: approvedExpenses.length, newBalance, targetBranchId };
     });
 
     await logSecurityEvent({
@@ -366,6 +448,7 @@ export async function payoutTechnician(formData: FormData) {
       targetId: result.payoutBatchId,
       details: {
         technicianId,
+        branchId: result.targetBranchId,
         totalPayout: result.totalPayout,
         expenseCount: result.count,
         newBalance: result.newBalance,

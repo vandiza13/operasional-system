@@ -92,6 +92,7 @@ export async function resetAndReseedUsers() {
     await prisma.payoutBatch.deleteMany({});
     await prisma.expense.deleteMany({});
     await prisma.expenseCategory.deleteMany({});
+    await prisma.branch.deleteMany({});
     await prisma.user.deleteMany({});
 
     const hashedSuperAdminPassword = await bcrypt.hash(superAdminPassword, 10);

@@ -22,6 +22,7 @@ import {
   Calendar,
   Lock,
   ArrowRight,
+  Building2,
 } from 'lucide-react';
 import ImageLightbox, { type LightboxImageItem } from './ImageLightbox';
 import {
@@ -60,6 +61,10 @@ interface Expense {
   category?: {
     name: string;
   } | null;
+  branch?: {
+    id: string;
+    name: string;
+  } | null;
   kmBefore?: number | null;
   kmAfter?: number | null;
   vehiclePlate?: string | null;
@@ -83,6 +88,7 @@ export default function ApprovalTable({
   activeUnlockedMonth = null,
   monthBuckets = [],
   totalPendingAll = 0,
+  branchParam = null,
   approveAction,
   rejectAction,
 }: {
@@ -92,6 +98,7 @@ export default function ApprovalTable({
   activeUnlockedMonth?: string | null;
   monthBuckets?: ApprovalMonthBucket[];
   totalPendingAll?: number;
+  branchParam?: string | null;
   approveAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
   rejectAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
 }) {
@@ -305,6 +312,14 @@ export default function ApprovalTable({
   );
   const unlockedBucket = activeUnlockedMonth ? bucketLookup.get(activeUnlockedMonth) ?? null : null;
 
+  const buildApprovalHref = (monthKey?: string | null) => {
+    const params = new URLSearchParams();
+    if (branchParam) params.set('branch', branchParam);
+    if (monthKey) params.set('month', monthKey);
+    const qs = params.toString();
+    return qs ? `/admin/approval?${qs}` : '/admin/approval';
+  };
+
   // Tampilkan header pembatas grup bulan ketika mode "Semua Bulan" dan terdapat lebih dari 1 bulan berbeda
   const shouldShowMonthDividers = useMemo(() => {
     if (selectedMonth) return false;
@@ -329,7 +344,7 @@ export default function ApprovalTable({
             Masih ada <strong className="text-ink tabular-nums">{totalPendingAll}</strong> bon pending pada bulan lainnya.
           </p>
           <Link
-            href="/admin/approval"
+            href={buildApprovalHref(null)}
             className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] transition-colors"
           >
             Lihat Semua Bulan ({totalPendingAll} Menunggu)
@@ -493,6 +508,11 @@ export default function ApprovalTable({
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                {item.branch?.name && (
+                  <span className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800/70 inline-flex items-center gap-1">
+                    <Building2 className="w-3 h-3" /> {item.branch.name}
+                  </span>
+                )}
                 {isDifferentFromCurrentMonth && (
                   <span className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800/70 inline-flex items-center gap-1 tabular-nums">
                     <Calendar className="w-3 h-3" /> Bon {formatMonthLabelID(itemMonthKey, true)}
@@ -684,7 +704,7 @@ export default function ApprovalTable({
                       </p>
                       {activeUnlockedMonth && (
                         <Link
-                          href={`/admin/approval?month=${activeUnlockedMonth}`}
+                          href={buildApprovalHref(activeUnlockedMonth)}
                           className="w-full py-2 px-3 rounded-lg bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
                         >
                           <span>

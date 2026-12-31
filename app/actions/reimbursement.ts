@@ -7,6 +7,7 @@ import { getSession, getVerifiedSession } from '@/lib/session';
 import { AttachmentType, ExpenseStatus } from '@prisma/client';
 import { isValidBlobUrl, parsePositiveAmount } from '@/lib/security';
 import { checkActionRateLimit } from '@/lib/rate-limit';
+import { getSystemBranchConfig } from '@/lib/branch';
 
 /**
  * Hapus blob lama secara aman: pastikan URL valid Vercel Blob & tidak direferensikan attachment lain.
@@ -46,6 +47,7 @@ export async function submitReimbursement(formData: FormData) {
     const amountRaw = formData.get('amount') as string;
     const description = ((formData.get('description') as string) || '').trim().slice(0, 1000);
     const categoryId = (formData.get('categoryId') as string)?.trim();
+    const branchIdRaw = ((formData.get('branchId') as string | null) || '').trim() || null;
     const expenseDate = (formData.get('expenseDate') as string)?.trim();
 
     const kmBeforeStr = (formData.get('kmBefore') as string)?.trim();
@@ -87,14 +89,15 @@ export async function submitReimbursement(formData: FormData) {
       return { success: false, message: 'URL Foto wajib (Struk & 2 Bukti) tidak ditemukan!' };
     }
 
-    // 3. PARALELKAN VERIFIKASI SESI DB + RATE LIMIT + VALIDASI KATEGORI (1 ROUND-TRIP)
-    const [session, rl, category] = await Promise.all([
+    // 3. PARALELKAN VERIFIKASI SESI DB + RATE LIMIT + VALIDASI KATEGORI + KONFIG BRANCH (1 ROUND-TRIP)
+    const [session, rl, category, branchConfig] = await Promise.all([
       getVerifiedSession(),
       checkActionRateLimit(`submit:${rawSession.userId}`, 15),
       prisma.expenseCategory.findFirst({
         where: { id: categoryId, isActive: true },
         select: { id: true },
       }),
+      getSystemBranchConfig(),
     ]);
 
     if (!session || !session.userId) {
@@ -108,6 +111,19 @@ export async function submitReimbursement(formData: FormData) {
 
     if (!category) {
       return { success: false, message: 'Kategori tidak ditemukan atau sudah dinonaktifkan.' };
+    }
+
+    // Validasi Branch ketika Mode Multi-Branch AKTIF
+    let resolvedBranchId: string | null = null;
+    if (branchConfig.multiBranchEnabled) {
+      if (!branchIdRaw) {
+        return { success: false, message: 'Branch / area operasional wajib dipilih!' };
+      }
+      const matchedBranch = branchConfig.activeBranches.find((b) => b.id === branchIdRaw);
+      if (!matchedBranch) {
+        return { success: false, message: 'Branch yang dipilih tidak ditemukan atau sudah dinonaktifkan.' };
+      }
+      resolvedBranchId = matchedBranch.id;
     }
 
     // 4. VALIDASI KETAT URL GAMBAR (Wajib HTTPS Vercel Blob milik namespace user terverifikasi)
@@ -135,6 +151,7 @@ export async function submitReimbursement(formData: FormData) {
       data: {
         userId,
         categoryId: category.id,
+        branchId: resolvedBranchId,
         amount,
         description,
         vehiclePlate,
@@ -205,6 +222,7 @@ export async function getClaimDetail(expenseId: string) {
       include: {
         attachments: true,
         category: { select: { name: true } },
+        branch: { select: { id: true, name: true } },
       },
     });
 
@@ -236,6 +254,7 @@ export async function updateReimbursement(expenseId: string, formData: FormData)
     const amountRaw = formData.get('amount') as string;
     const description = ((formData.get('description') as string) || '').trim().slice(0, 1000);
     const categoryId = (formData.get('categoryId') as string)?.trim();
+    const branchIdRaw = ((formData.get('branchId') as string | null) || '').trim() || null;
     const expenseDate = (formData.get('expenseDate') as string)?.trim();
 
     const kmBeforeStr = (formData.get('kmBefore') as string)?.trim();
@@ -268,14 +287,15 @@ export async function updateReimbursement(expenseId: string, formData: FormData)
       return { success: false, message: 'KM Sesudah tidak boleh lebih kecil dari KM Sebelum!' };
     }
 
-    // Paralelkan verifikasi sesi DB, rate limit, dan cek kategori dalam 1 round-trip
-    const [session, rl, validCategory] = await Promise.all([
+    // Paralelkan verifikasi sesi DB, rate limit, cek kategori, dan konfigurasi branch dalam 1 round-trip
+    const [session, rl, validCategory, branchConfig] = await Promise.all([
       getVerifiedSession(),
       checkActionRateLimit(`update:${rawSession.userId}`, 20),
       prisma.expenseCategory.findUnique({
         where: { id: categoryId },
         select: { id: true },
       }),
+      getSystemBranchConfig(),
     ]);
 
     if (!session || !session.userId) {
@@ -315,11 +335,36 @@ export async function updateReimbursement(expenseId: string, formData: FormData)
         return { ok: false, message: 'Data yang sudah diproses tidak bisa diubah.', oldUrls: [] as string[] };
       }
 
+      // Validasi branch saat mode Multi-Branch aktif (izinkan mempertahankan branch lama jika tidak berubah)
+      let nextBranchId: string | null | undefined = undefined;
+      if (branchConfig.multiBranchEnabled) {
+        if (branchIdRaw) {
+          const validBranch = branchConfig.branches.find(
+            (b) => b.id === branchIdRaw && (b.isActive || b.id === existingExpense.branchId)
+          );
+          if (!validBranch) {
+            return {
+              ok: false,
+              message: 'Branch yang dipilih tidak valid atau sudah dinonaktifkan.',
+              oldUrls: [] as string[],
+            };
+          }
+          nextBranchId = validBranch.id;
+        } else if (existingExpense.branchId) {
+          return {
+            ok: false,
+            message: 'Branch / area operasional wajib dipilih.',
+            oldUrls: [] as string[],
+          };
+        }
+      }
+
       // Atomic check: gagal jika admin keburu menyetujui/menolak di waktu bersamaan
       const updated = await tx.expense.updateMany({
         where: { id: expenseId, userId, status: ExpenseStatus.PENDING },
         data: {
           categoryId,
+          ...(nextBranchId !== undefined ? { branchId: nextBranchId } : {}),
           amount,
           description,
           vehiclePlate,

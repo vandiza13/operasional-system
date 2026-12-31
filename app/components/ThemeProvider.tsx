@@ -21,6 +21,21 @@ const ThemeContext = createContext<ThemeContextValue>({
 
 const STORAGE_KEY = 'ops-theme';
 
+function writeThemeCookie(theme: Theme) {
+  try {
+    document.cookie = `${STORAGE_KEY}=${theme}; path=/; max-age=31536000; samesite=lax`;
+  } catch {}
+}
+
+function readThemeCookie(): Theme | null {
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)ops-theme=(dark|light)(?:;|$)/);
+    return match ? (match[1] as Theme) : null;
+  } catch {
+    return null;
+  }
+}
+
 function applyThemeToDom(theme: Theme) {
   const root = document.documentElement;
   if (theme === 'dark') {
@@ -35,28 +50,41 @@ function applyThemeToDom(theme: Theme) {
   }
 }
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('light');
+export function ThemeProvider({
+  children,
+  initialTheme = 'light',
+}: {
+  children: React.ReactNode;
+  initialTheme?: Theme;
+}) {
+  const [theme, setThemeState] = useState<Theme>(initialTheme);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    let resolved: Theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored === 'dark' || stored === 'light') {
-        resolved = stored;
-      } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        resolved = 'dark';
-      }
-    } catch {}
+    const cookieTheme = readThemeCookie();
+    let resolved: Theme = cookieTheme ?? initialTheme;
+
+    if (!cookieTheme) {
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored === 'dark' || stored === 'light') {
+          resolved = stored;
+        } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          resolved = 'dark';
+        }
+      } catch {}
+      writeThemeCookie(resolved);
+    }
+
     applyThemeToDom(resolved);
     setThemeState(resolved);
     setMounted(true);
-  }, []);
+  }, [initialTheme]);
 
   const setTheme = (next: Theme) => {
     setThemeState(next);
     applyThemeToDom(next);
+    writeThemeCookie(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {}

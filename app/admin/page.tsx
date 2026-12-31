@@ -3,6 +3,7 @@ import Link from 'next/link';
 import TopUpModal from './TopUpModal';
 import MonthFilter from './MonthFilter';
 import ExportButton from './ExportButton';
+import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
 import { Suspense } from 'react';
 import {
   Wallet,
@@ -16,6 +17,12 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { getMonthRangeWIB } from '@/lib/date-wib';
+import {
+  getSystemBranchConfig,
+  resolveBranchContext,
+  LEGACY_BRANCH_PARAM,
+  LEGACY_BRANCH_LABEL,
+} from '@/lib/branch';
 
 // WAJIB: Agar Next.js selalu menarik data terbaru (tidak di-cache)
 export const dynamic = 'force-dynamic';
@@ -23,13 +30,21 @@ export const dynamic = 'force-dynamic';
 export default async function AdminDashboard({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; branch?: string }>;
 }) {
-  // 1. TENTUKAN RENTANG TANGGAL (START & END DATE) BERDASARKAN FILTER WIB
+  // 1. TENTUKAN RENTANG TANGGAL (WIB) & KONTEKS BRANCH TERISOLASI
   const resolvedParams = await searchParams;
-  const { year, monthIndex, startDate, endDate } = getMonthRangeWIB(resolvedParams?.month);
+  const [{ year, monthIndex, startDate, endDate }, branchConfig] = await Promise.all([
+    Promise.resolve(getMonthRangeWIB(resolvedParams?.month)),
+    getSystemBranchConfig(),
+  ]);
 
-  // Filter Prisma
+  const branchCtx = resolveBranchContext(branchConfig, resolvedParams?.branch);
+
+  // Filter Prisma — saat Multi-Branch ON, seluruh metrik & kas terisolasi ketat per branch
+  const expenseBranchFilter = branchConfig.multiBranchEnabled ? { branchId: branchCtx.branchId } : {};
+  const ledgerBranchId = branchConfig.multiBranchEnabled ? branchCtx.branchId : null;
+
   const dateFilter = {
     expenseDate: {
       gte: startDate,
@@ -37,20 +52,32 @@ export default async function AdminDashboard({
     },
   };
 
-  // 2. QUERY METRIK (DIFILTER BERDASARKAN BULAN) & SALDO KAS + ANTREAN AKTUAL (ALL TIME)
+  // 2. QUERY METRIK (DIFILTER BULAN + BRANCH) & SALDO KAS + ANTREAN AKTUAL (ALL TIME PER BRANCH)
   const [
-    sumPending, sumApproved, sumPaid,
-    countPending, countQueue, countTechs,
-    lastLedger, sumApprovedAllTime
+    sumPending,
+    sumApproved,
+    sumPaid,
+    countPending,
+    countQueue,
+    countTechs,
+    lastLedger,
+    sumApprovedAllTime,
+    legacyCount,
   ] = await Promise.all([
-    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PENDING', ...dateFilter } }),
-    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED', ...dateFilter } }),
-    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PAID', ...dateFilter } }),
-    prisma.expense.count({ where: { status: 'PENDING', ...dateFilter } }),
-    prisma.expense.count({ where: { status: 'APPROVED', ...dateFilter } }),
+    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PENDING', ...expenseBranchFilter, ...dateFilter } }),
+    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED', ...expenseBranchFilter, ...dateFilter } }),
+    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'PAID', ...expenseBranchFilter, ...dateFilter } }),
+    prisma.expense.count({ where: { status: 'PENDING', ...expenseBranchFilter, ...dateFilter } }),
+    prisma.expense.count({ where: { status: 'APPROVED', ...expenseBranchFilter, ...dateFilter } }),
     prisma.user.count({ where: { role: 'TECHNICIAN' } }),
-    prisma.operationalLedger.findFirst({ orderBy: { createdAt: 'desc' } }),
-    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED' } }),
+    prisma.operationalLedger.findFirst({
+      where: { branchId: ledgerBranchId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }),
+    prisma.expense.aggregate({ _sum: { amount: true }, where: { status: 'APPROVED', ...expenseBranchFilter } }),
+    branchConfig.multiBranchEnabled
+      ? prisma.expense.count({ where: { branchId: null } })
+      : Promise.resolve(0),
   ]);
 
   const currentBalance = lastLedger ? Number(lastLedger.balance) : 0;
@@ -64,15 +91,37 @@ export default async function AdminDashboard({
   ];
   const monthName = `${MONTHS_ID[monthIndex]} ${year}`;
 
+  const branchOptions: BranchSwitcherOption[] = branchConfig.multiBranchEnabled
+    ? [
+        ...branchConfig.branches.map((b) => ({
+          param: b.id,
+          label: b.name,
+          isInactive: !b.isActive,
+        })),
+        ...(legacyCount > 0 || branchCtx.isLegacy
+          ? [{ param: LEGACY_BRANCH_PARAM, label: LEGACY_BRANCH_LABEL, isLegacy: true }]
+          : []),
+      ]
+    : [];
+
+  const branchQuerySuffix =
+    branchConfig.multiBranchEnabled && branchCtx.branchParam
+      ? `?branch=${encodeURIComponent(branchCtx.branchParam)}`
+      : '';
+
   return (
     <div className="space-y-6">
-
       {/* HEADER PAGE DENGAN FILTER */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line pb-5">
         <div>
           <h2 className="text-2xl font-bold text-ink tracking-tight">Ringkasan Sistem</h2>
           <p className="text-sm text-body mt-1">
             Data statistik laporan periode <span className="text-ink font-semibold">{monthName}</span>
+            {branchConfig.multiBranchEnabled && (
+              <>
+                {' '}· Branch <span className="text-ink font-semibold">{branchCtx.branchName}</span>
+              </>
+            )}
           </p>
         </div>
 
@@ -81,13 +130,28 @@ export default async function AdminDashboard({
             <MonthFilter />
           </Suspense>
           <Suspense fallback={<div className="bg-surface px-4 py-2 rounded-lg border border-line text-sm text-muted">Memuat...</div>}>
-            <ExportButton />
+            <ExportButton branchParam={branchCtx.branchParam} />
           </Suspense>
-          <TopUpModal />
+          <TopUpModal
+            multiBranchEnabled={branchConfig.multiBranchEnabled}
+            branchParam={branchCtx.branchParam}
+            branchName={branchCtx.branchName}
+          />
         </div>
       </div>
 
-      {/* KARTU SALDO OPERASIONAL - TIDAK TERPENGARUH FILTER BULAN */}
+      {/* SWITCHER BRANCH (HANYA TAMPIL SAAT MULTI-BRANCH AKTIF) */}
+      {branchConfig.multiBranchEnabled && (
+        <Suspense fallback={null}>
+          <BranchSwitcher
+            options={branchOptions}
+            selectedParam={branchCtx.branchParam}
+            helperText="Saldo kas & statistik terisolasi penuh per branch"
+          />
+        </Suspense>
+      )}
+
+      {/* KARTU SALDO OPERASIONAL - TIDAK TERPENGARUH FILTER BULAN, TERISOLASI PER BRANCH */}
       <div className="bg-surface text-ink p-6 sm:p-8 rounded-xl border border-line-strong shadow-[0_1px_3px_rgba(20,20,19,0.05)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
@@ -95,7 +159,9 @@ export default async function AdminDashboard({
               <span className="w-7 h-7 rounded-md bg-muted-surface border border-line flex items-center justify-center text-ink">
                 <Wallet className="w-4 h-4" />
               </span>
-              Saldo Operasional Saat Ini
+              {branchConfig.multiBranchEnabled
+                ? `Saldo Operasional — ${branchCtx.branchName}`
+                : 'Saldo Operasional Saat Ini'}
             </p>
             <p className="text-3xl sm:text-5xl font-bold text-ink tracking-tight tabular-nums">
               {formatRupiah(currentBalance)}
@@ -110,7 +176,7 @@ export default async function AdminDashboard({
             }`}
           >
             <p className="text-[11px] text-muted font-semibold uppercase tracking-wider mb-1">
-              Kecukupan Kas (Total Antrean Cair)
+              Kecukupan Kas {branchConfig.multiBranchEnabled ? `(${branchCtx.shortBranchName})` : '(Total Antrean Cair)'}
             </p>
             {currentBalance >= totalAllTimeApproved ? (
               <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2 tabular-nums">
@@ -129,9 +195,8 @@ export default async function AdminDashboard({
         </div>
       </div>
 
-      {/* 3 KARTU RUPIAH UTAMA - DIFILTER BERDASARKAN BULAN */}
+      {/* 3 KARTU RUPIAH UTAMA - DIFILTER BERDASARKAN BULAN & BRANCH */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
         {/* KARTU PENDING */}
         <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
           <div className="flex items-center justify-between">
@@ -186,7 +251,7 @@ export default async function AdminDashboard({
         <h3 className="text-xs font-semibold text-muted uppercase tracking-wider">Aksi Cepat</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <Link
-            href="/admin/approval"
+            href={`/admin/approval${branchQuerySuffix}`}
             className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
@@ -195,14 +260,16 @@ export default async function AdminDashboard({
               </div>
               <div className="min-w-0">
                 <h4 className="font-semibold text-sm text-ink">Cek Bon Baru</h4>
-                <p className="text-xs text-muted mt-0.5 truncate">Verifikasi seluruh laporan pending</p>
+                <p className="text-xs text-muted mt-0.5 truncate">
+                  Verifikasi laporan pending{branchConfig.multiBranchEnabled ? ` (${branchCtx.shortBranchName})` : ''}
+                </p>
               </div>
             </div>
             <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
           </Link>
 
           <Link
-            href="/admin/queue"
+            href={`/admin/queue${branchQuerySuffix}`}
             className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
@@ -211,7 +278,9 @@ export default async function AdminDashboard({
               </div>
               <div className="min-w-0">
                 <h4 className="font-semibold text-sm text-ink">Transfer Dana</h4>
-                <p className="text-xs text-muted mt-0.5 truncate">Selesaikan antrean pencairan</p>
+                <p className="text-xs text-muted mt-0.5 truncate">
+                  Selesaikan antrean cair{branchConfig.multiBranchEnabled ? ` (${branchCtx.shortBranchName})` : ''}
+                </p>
               </div>
             </div>
             <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
@@ -234,7 +303,6 @@ export default async function AdminDashboard({
           </Link>
         </div>
       </div>
-
     </div>
   );
 }

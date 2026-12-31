@@ -23,8 +23,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit2,
+  Building2,
 } from 'lucide-react';
 import ModalPortal from './ModalPortal';
+import { LEGACY_BRANCH_LABEL, LEGACY_BRANCH_PARAM } from '@/lib/branch-constants';
 
 type Expense = {
   id: string;
@@ -38,6 +40,7 @@ type Expense = {
   createdAt: Date;
   user: { name: string; nik: string | null; phone: string | null };
   category: { id: string; name: string };
+  branch?: { id: string; name: string } | null;
   approver: { name: string } | null;
   attachments: { id: string; type: string; fileUrl: string; createdAt: Date }[];
 };
@@ -45,6 +48,12 @@ type Expense = {
 type Category = {
   id: string;
   name: string;
+};
+
+type BranchOption = {
+  id: string;
+  name: string;
+  isActive: boolean;
 };
 
 type BulkModalMode = 'status' | 'category' | 'delete' | null;
@@ -57,7 +66,17 @@ const STATUS_FILTERS = [
   { key: 'REJECTED', label: 'Rejected' },
 ] as const;
 
-export default function ManageClaimsTable({ expenses, categories }: { expenses: Expense[], categories: Category[] }) {
+export default function ManageClaimsTable({
+  expenses,
+  categories,
+  multiBranchEnabled = false,
+  branches = [],
+}: {
+  expenses: Expense[];
+  categories: Category[];
+  multiBranchEnabled?: boolean;
+  branches?: BranchOption[];
+}) {
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [deletingTarget, setDeletingTarget] = useState<Expense | null>(null);
   const [editingClaim, setEditingClaim] = useState<Expense | null>(null);
@@ -104,10 +123,11 @@ export default function ManageClaimsTable({ expenses, categories }: { expenses: 
       const desc = exp.description?.toLowerCase() || '';
       const status = exp.status.toLowerCase();
       const category = exp.category?.name?.toLowerCase() || '';
+      const branchName = exp.branch?.name?.toLowerCase() || '';
       const nik = exp.user?.nik?.toLowerCase() || '';
       const amount = String(exp.amount);
       const plate = exp.vehiclePlate?.toLowerCase() || '';
-      return name.includes(q) || desc.includes(q) || status.includes(q) || category.includes(q) || nik.includes(q) || amount.includes(q) || plate.includes(q);
+      return name.includes(q) || desc.includes(q) || status.includes(q) || category.includes(q) || branchName.includes(q) || nik.includes(q) || amount.includes(q) || plate.includes(q);
     });
   }, [expenses, searchQuery, statusFilter]);
 
@@ -426,6 +446,11 @@ export default function ManageClaimsTable({ expenses, categories }: { expenses: 
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {multiBranchEnabled && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 font-semibold inline-flex items-center gap-1">
+                    <Building2 className="w-3 h-3" /> {expense.branch?.name || 'Pusat'}
+                  </span>
+                )}
                 <span className="px-2 py-0.5 rounded bg-subtle border border-line text-ink font-medium">
                   {expense.category?.name || '-'}
                 </span>
@@ -524,7 +549,14 @@ export default function ManageClaimsTable({ expenses, categories }: { expenses: 
                     <div className="font-semibold text-ink text-sm">{expense.user?.name || '-'}</div>
                     <div className="text-xs text-muted tabular-nums">{expense.user?.nik || '-'}</div>
                   </td>
-                  <td className="px-3.5 py-3 text-xs font-medium text-body">{expense.category?.name || '-'}</td>
+                  <td className="px-3.5 py-3 text-xs font-medium text-body">
+                    <div>{expense.category?.name || '-'}</div>
+                    {multiBranchEnabled && (
+                      <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                        <Building2 className="w-2.5 h-2.5" /> {expense.branch?.name || 'Pusat'}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3.5 py-3 text-xs truncate max-w-[200px] text-body" title={expense.description || ''}>
                     {expense.description || '-'}
                     {expense.vehiclePlate && (
@@ -854,6 +886,30 @@ export default function ManageClaimsTable({ expenses, categories }: { expenses: 
                       <option value="REJECTED">REJECTED (Ditolak)</option>
                     </select>
                   </div>
+
+                  {multiBranchEnabled && (
+                    <div>
+                      <label className="block text-xs font-semibold text-body mb-1.5">Branch Operasional</label>
+                      <select
+                        name="branchId"
+                        defaultValue={editingClaim.branch?.id || LEGACY_BRANCH_PARAM}
+                        disabled={isUpdating || editingClaim.status === 'PAID'}
+                        className="w-full px-3.5 py-2.5 bg-surface border border-line-strong rounded-lg text-ink text-sm font-medium outline-none focus:border-ink focus:ring-2 focus:ring-ink/10 transition-colors disabled:opacity-50"
+                      >
+                        <option value={LEGACY_BRANCH_PARAM}>{LEGACY_BRANCH_LABEL}</option>
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}{!b.isActive ? ' (Nonaktif)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      {editingClaim.status === 'PAID' && (
+                        <p className="text-[11px] text-muted mt-1">
+                          Ubah status dari PAID terlebih dahulu jika ingin memindahkan branch agar kas branch asal otomatis direfund.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-semibold text-body mb-1.5">Kategori Biaya</label>

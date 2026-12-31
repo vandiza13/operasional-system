@@ -3,12 +3,20 @@ import { getVerifiedSession } from '@/lib/session';
 import { redirect } from 'next/navigation';
 import ReportFilter from './ReportFilter';
 import ExportButton from './ExportButton';
+import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
+import { Suspense } from 'react';
 import { FileText, Car, Inbox, ArrowRight } from 'lucide-react';
+import {
+  getSystemBranchConfig,
+  resolveBranchContext,
+  LEGACY_BRANCH_PARAM,
+  LEGACY_BRANCH_LABEL,
+} from '@/lib/branch';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ReportPage(props: {
-  searchParams: Promise<{ startDate?: string; endDate?: string; status?: string }>;
+  searchParams: Promise<{ startDate?: string; endDate?: string; status?: string; branch?: string }>;
 }) {
   const session = await getVerifiedSession();
   if (!session || !session.userId) redirect('/login');
@@ -21,6 +29,7 @@ export default async function ReportPage(props: {
   const startDateStr = resolvedParams?.startDate;
   const endDateStr = resolvedParams?.endDate;
   const statusParam = resolvedParams?.status || 'APPROVED';
+  const rawBranch = resolvedParams?.branch;
 
   let startDate: Date | null = null;
   let endDate: Date | null = null;
@@ -41,30 +50,53 @@ export default async function ReportPage(props: {
 
     const sdStr = `${lastFriday.getFullYear()}-${String(lastFriday.getMonth() + 1).padStart(2, '0')}-${String(lastFriday.getDate()).padStart(2, '0')}`;
     const edStr = `${nextThursday.getFullYear()}-${String(nextThursday.getMonth() + 1).padStart(2, '0')}-${String(nextThursday.getDate()).padStart(2, '0')}`;
+    const branchSuffix = rawBranch ? `&branch=${encodeURIComponent(rawBranch)}` : '';
 
-    redirect(`/admin/report?startDate=${sdStr}&endDate=${edStr}&status=APPROVED`);
+    redirect(`/admin/report?startDate=${sdStr}&endDate=${edStr}&status=APPROVED${branchSuffix}`);
   }
+
+  const branchConfig = await getSystemBranchConfig();
+  const branchCtx = resolveBranchContext(branchConfig, rawBranch);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const whereClause: any = {
     expenseDate: {
       gte: startDate,
       lte: endDate,
-    }
+    },
+    ...(branchConfig.multiBranchEnabled ? { branchId: branchCtx.branchId } : {}),
   };
 
   if (statusParam !== 'ALL') {
     whereClause.status = statusParam;
   }
 
-  const expenses = await prisma.expense.findMany({
-    where: whereClause,
-    include: {
-      user: { select: { name: true, nik: true, phone: true } },
-      category: { select: { name: true } },
-    },
-    orderBy: [{ expenseDate: 'asc' }, { createdAt: 'asc' }]
-  });
+  const [expenses, legacyCount] = await Promise.all([
+    prisma.expense.findMany({
+      where: whereClause,
+      include: {
+        user: { select: { name: true, nik: true, phone: true } },
+        category: { select: { name: true } },
+      },
+      orderBy: [{ expenseDate: 'asc' }, { createdAt: 'asc' }],
+    }),
+    branchConfig.multiBranchEnabled
+      ? prisma.expense.count({ where: { branchId: null } })
+      : Promise.resolve(0),
+  ]);
+
+  const branchOptions: BranchSwitcherOption[] = branchConfig.multiBranchEnabled
+    ? [
+        ...branchConfig.branches.map((b) => ({
+          param: b.id,
+          label: b.name,
+          isInactive: !b.isActive,
+        })),
+        ...(legacyCount > 0 || branchCtx.isLegacy
+          ? [{ param: LEGACY_BRANCH_PARAM, label: LEGACY_BRANCH_LABEL, isLegacy: true }]
+          : []),
+      ]
+    : [];
 
   const totalAmount = expenses.reduce((sum, exp) => sum + Number(exp.amount), 0);
   const formatRupiah = (angka: number) =>
@@ -95,21 +127,44 @@ export default async function ReportPage(props: {
         <div>
           <h2 className="text-2xl font-bold text-ink tracking-tight">Cetak Laporan</h2>
           <p className="text-sm text-body mt-1">
-            Filter dan ekspor data pengeluaran berdasarkan siklus tanggal dan status.
+            Filter dan ekspor data pengeluaran berdasarkan siklus tanggal dan status
+            {branchConfig.multiBranchEnabled ? (
+              <>
+                {' '}— Branch <strong className="text-ink">{branchCtx.branchName}</strong>.
+              </>
+            ) : (
+              '.'
+            )}
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <ReportFilter />
-          <ExportButton startDate={startDateStr} endDate={endDateStr} status={statusParam} />
+          <ExportButton
+            startDate={startDateStr}
+            endDate={endDateStr}
+            status={statusParam}
+            branchParam={branchCtx.branchParam}
+          />
         </div>
       </div>
+
+      {/* SWITCHER BRANCH (HANYA TAMPIL SAAT MULTI-BRANCH AKTIF — LAPORAN TERISOLASI PER BRANCH) */}
+      {branchConfig.multiBranchEnabled && (
+        <Suspense fallback={null}>
+          <BranchSwitcher
+            options={branchOptions}
+            selectedParam={branchCtx.branchParam}
+            helperText="Laporan keuangan & file Excel dipisah penuh per branch"
+          />
+        </Suspense>
+      )}
 
       {/* SUMMARY CARD */}
       <div className="bg-surface border border-line p-6 rounded-xl shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex flex-col sm:flex-row justify-between sm:items-center gap-4">
         <div>
           <p className="text-xs text-muted font-semibold uppercase tracking-wider mb-1">
-            Total Nilai ({statusParam})
+            Total Nilai ({statusParam}){branchConfig.multiBranchEnabled ? ` · ${branchCtx.shortBranchName}` : ''}
           </p>
           <p className="text-3xl font-bold text-ink tracking-tight tabular-nums">
             {formatRupiah(totalAmount)}

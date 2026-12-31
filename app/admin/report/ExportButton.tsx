@@ -6,20 +6,25 @@ import { Loader2, FileSpreadsheet } from 'lucide-react';
 export default function ExportButton({
   startDate,
   endDate,
-  status
+  status,
+  branchParam = null,
 }: {
   startDate: string;
   endDate: string;
   status: string;
+  branchParam?: string | null;
 }) {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const handleExport = () => {
     setIsDownloading(true);
 
-    let exportUrl = `/api/export?status=${status}`;
+    let exportUrl = `/api/export?status=${encodeURIComponent(status)}`;
     if (startDate && endDate) {
-      exportUrl += `&startDate=${startDate}&endDate=${endDate}`;
+      exportUrl += `&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
+    }
+    if (branchParam) {
+      exportUrl += `&branch=${encodeURIComponent(branchParam)}`;
     }
 
     window.location.href = exportUrl;

@@ -19,7 +19,19 @@ type LedgerEntry = {
   admin: { name: string };
 };
 
-export default function ManageLedgerTable({ ledgers, currentBalance }: { ledgers: LedgerEntry[], currentBalance: number }) {
+export default function ManageLedgerTable({
+  ledgers,
+  currentBalance,
+  multiBranchEnabled = false,
+  branchParam = null,
+  branchName,
+}: {
+  ledgers: LedgerEntry[];
+  currentBalance: number;
+  multiBranchEnabled?: boolean;
+  branchParam?: string | null;
+  branchName?: string;
+}) {
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LedgerEntry | null>(null);
   const [isAddingMode, setIsAddingMode] = useState(false);
@@ -86,6 +98,9 @@ export default function ManageLedgerTable({ ledgers, currentBalance }: { ledgers
 
     const formData = new FormData(e.currentTarget);
     formData.set('amount', addAmount);
+    if (multiBranchEnabled && branchParam) {
+      formData.set('branchId', branchParam);
+    }
     const result = await addLedgerEntry(formData);
 
     setIsSubmitting(false);
@@ -365,8 +380,14 @@ export default function ManageLedgerTable({ ledgers, currentBalance }: { ledgers
             >
               <div className="px-6 py-4 border-b border-line flex items-center justify-between shrink-0">
                 <div>
-                  <h3 className="text-base font-bold text-ink">Top-Up Saldo Kas</h3>
-                  <p className="text-xs text-muted mt-0.5">Tambahkan dana kas operasional baru.</p>
+                  <h3 className="text-base font-bold text-ink">
+                    Top-Up Saldo Kas{multiBranchEnabled && branchName ? ` — ${branchName}` : ''}
+                  </h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    {multiBranchEnabled && branchName
+                      ? `Dana masuk dicatat khusus ke Buku Kas ${branchName}.`
+                      : 'Tambahkan dana kas operasional baru.'}
+                  </p>
                 </div>
                 <button
                   type="button"

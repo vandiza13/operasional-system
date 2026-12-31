@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { getVerifiedSession } from '@/lib/session';
 import { parsePositiveAmount } from '@/lib/security';
 import { logSecurityEvent } from '@/lib/audit';
+import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Validasi Role Super Admin (Database-verified via getVerifiedSession)
@@ -20,17 +21,21 @@ async function verifySuperAdmin() {
 }
 
 /**
- * Super Admin Menambahkan Top-Up Saldo Tunai Manual
+ * Super Admin Menambahkan Top-Up Saldo Tunai Manual (Terisolasi per Branch)
  */
 export async function addLedgerEntry(formData: FormData) {
   try {
-    const admin = await verifySuperAdmin();
+    const [admin, branchConfig] = await Promise.all([
+      verifySuperAdmin(),
+      getSystemBranchConfig(),
+    ]);
     if (!admin) {
       return { success: false, message: 'Akses ditolak. Hanya Super Admin yang diizinkan.' };
     }
 
     const amountStr = formData.get('amount') as string;
     const description = ((formData.get('description') as string) || '').trim().slice(0, 500);
+    const rawBranchParam = ((formData.get('branchId') as string | null) || '').trim();
 
     if (!amountStr || !description) {
       return { success: false, message: 'Harap melengkapi nominal dan deskripsi catatan kas.' };
@@ -41,10 +46,35 @@ export async function addLedgerEntry(formData: FormData) {
       return { success: false, message: 'Nominal tidak valid (harus angka positif).' };
     }
 
+    let targetBranchId: string | null = null;
+    if (branchConfig.multiBranchEnabled) {
+      if (!rawBranchParam) {
+        return { success: false, message: 'Branch tujuan buku kas wajib dipilih.' };
+      }
+      if (rawBranchParam === LEGACY_BRANCH_PARAM) {
+        targetBranchId = null;
+      } else {
+        const matched = branchConfig.branches.find((b) => b.id === rawBranchParam);
+        if (!matched) {
+          return { success: false, message: 'Branch tujuan tidak valid.' };
+        }
+        targetBranchId = matched.id;
+      }
+    }
+
     const created = await prisma.$transaction(async (tx) => {
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
+      const lastLedgers =
+        targetBranchId !== null
+          ? await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId = ${targetBranchId}
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `
+          : await tx.$queryRaw<{ balance: any }[]>`
+              SELECT balance FROM OperationalLedger
+              WHERE branchId IS NULL
+              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+            `;
       const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
       const newBalance = currentBalance + amount;
 
@@ -55,6 +85,7 @@ export async function addLedgerEntry(formData: FormData) {
           balance: newBalance,
           description,
           createdBy: admin.id,
+          branchId: targetBranchId,
         },
         select: { id: true, balance: true },
       });
@@ -66,7 +97,7 @@ export async function addLedgerEntry(formData: FormData) {
       action: 'LEDGER_ENTRY_ADDED',
       targetType: 'OperationalLedger',
       targetId: created.id,
-      details: { amount, newBalance: Number(created.balance) },
+      details: { amount, newBalance: Number(created.balance), branchId: targetBranchId },
     });
 
     revalidatePath('/admin');
@@ -81,7 +112,7 @@ export async function addLedgerEntry(formData: FormData) {
 }
 
 /**
- * Super Admin Menghapus Transaksi Manual di Ledger secara atomik (dengan lock & tie-breaker timestamp)
+ * Super Admin Menghapus Transaksi Manual di Ledger secara atomik (terisolasi per Branch + tie-breaker timestamp)
  */
 export async function deleteLedgerEntry(ledgerId: string) {
   try {
@@ -96,12 +127,34 @@ export async function deleteLedgerEntry(ledgerId: string) {
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
-      // Kunci baris saldo terbaru untuk serialisasi penuh dengan pencairan/top-up lain
-      await tx.$queryRaw`SELECT id FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE`;
+      const targetMeta = await tx.operationalLedger.findUnique({
+        where: { id: cleanId },
+        select: { branchId: true },
+      });
+      if (!targetMeta) {
+        return { ok: false, message: 'Data Riwayat Kas tidak ditemukan.' };
+      }
+
+      const branchId = targetMeta.branchId ?? null;
+
+      // Kunci baris saldo terbaru KHUSUS BRANCH INI untuk serialisasi penuh
+      if (branchId !== null) {
+        await tx.$queryRaw`
+          SELECT id FROM OperationalLedger
+          WHERE branchId = ${branchId}
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `;
+      } else {
+        await tx.$queryRaw`
+          SELECT id FROM OperationalLedger
+          WHERE branchId IS NULL
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `;
+      }
 
       const ledger = await tx.operationalLedger.findUnique({
         where: { id: cleanId },
-        select: { id: true, type: true, amount: true, createdAt: true, payoutBatchId: true },
+        select: { id: true, type: true, amount: true, createdAt: true, payoutBatchId: true, branchId: true },
       });
 
       if (!ledger) {
@@ -121,15 +174,26 @@ export async function deleteLedgerEntry(ledgerId: string) {
       const amount = Number(ledger.amount);
       const delta = ledger.type === 'TOP_UP' ? -amount : amount;
 
-      // Tie-breaker (createdAt, id) mencegah terlewatnya entri pada milidetik yang sama
-      await tx.$executeRaw`
-        UPDATE OperationalLedger
-        SET balance = balance + ${delta}
-        WHERE createdAt > ${ledger.createdAt}
-           OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id})
-      `;
+      // Kalkulasi ulang HANYA untuk baris di branch yang sama
+      if (branchId !== null) {
+        await tx.$executeRaw`
+          UPDATE OperationalLedger
+          SET balance = balance + ${delta}
+          WHERE branchId = ${branchId}
+            AND (createdAt > ${ledger.createdAt}
+                 OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id}))
+        `;
+      } else {
+        await tx.$executeRaw`
+          UPDATE OperationalLedger
+          SET balance = balance + ${delta}
+          WHERE branchId IS NULL
+            AND (createdAt > ${ledger.createdAt}
+                 OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id}))
+        `;
+      }
 
-      return { ok: true, message: 'Entri kas berhasil dihapus permanen.', deletedAmount: amount, delta };
+      return { ok: true, message: 'Entri kas berhasil dihapus permanen.', deletedAmount: amount, delta, branchId };
     });
 
     if (!outcome.ok) {
@@ -142,7 +206,11 @@ export async function deleteLedgerEntry(ledgerId: string) {
       action: 'LEDGER_ENTRY_DELETED',
       targetType: 'OperationalLedger',
       targetId: cleanId,
-      details: { deletedAmount: outcome.deletedAmount, balanceDelta: outcome.delta },
+      details: {
+        deletedAmount: outcome.deletedAmount,
+        balanceDelta: outcome.delta,
+        branchId: outcome.branchId,
+      },
     });
 
     revalidatePath('/admin');
@@ -157,7 +225,7 @@ export async function deleteLedgerEntry(ledgerId: string) {
 }
 
 /**
- * Super Admin Mengedit Transaksi Manual di Ledger secara atomik (dengan lock & tie-breaker timestamp)
+ * Super Admin Mengedit Transaksi Manual di Ledger secara atomik (terisolasi per Branch + tie-breaker timestamp)
  */
 export async function updateLedgerEntry(formData: FormData) {
   try {
@@ -180,12 +248,33 @@ export async function updateLedgerEntry(formData: FormData) {
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
-      // Kunci baris saldo terbaru untuk serialisasi penuh dengan transaksi lain
-      await tx.$queryRaw`SELECT id FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE`;
+      const targetMeta = await tx.operationalLedger.findUnique({
+        where: { id },
+        select: { branchId: true },
+      });
+      if (!targetMeta) {
+        return { ok: false, message: 'Data Riwayat Kas tidak ditemukan.' };
+      }
+
+      const branchId = targetMeta.branchId ?? null;
+
+      if (branchId !== null) {
+        await tx.$queryRaw`
+          SELECT id FROM OperationalLedger
+          WHERE branchId = ${branchId}
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `;
+      } else {
+        await tx.$queryRaw`
+          SELECT id FROM OperationalLedger
+          WHERE branchId IS NULL
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `;
+      }
 
       const ledger = await tx.operationalLedger.findUnique({
         where: { id },
-        select: { id: true, type: true, amount: true, balance: true, createdAt: true, payoutBatchId: true },
+        select: { id: true, type: true, amount: true, balance: true, createdAt: true, payoutBatchId: true, branchId: true },
       });
 
       if (!ledger) {
@@ -211,14 +300,25 @@ export async function updateLedgerEntry(formData: FormData) {
         },
       });
 
-      await tx.$executeRaw`
-        UPDATE OperationalLedger
-        SET balance = balance + ${delta}
-        WHERE createdAt > ${ledger.createdAt}
-           OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id})
-      `;
+      if (branchId !== null) {
+        await tx.$executeRaw`
+          UPDATE OperationalLedger
+          SET balance = balance + ${delta}
+          WHERE branchId = ${branchId}
+            AND (createdAt > ${ledger.createdAt}
+                 OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id}))
+        `;
+      } else {
+        await tx.$executeRaw`
+          UPDATE OperationalLedger
+          SET balance = balance + ${delta}
+          WHERE branchId IS NULL
+            AND (createdAt > ${ledger.createdAt}
+                 OR (createdAt = ${ledger.createdAt} AND id > ${ledger.id}))
+        `;
+      }
 
-      return { ok: true, message: 'Perubahan riwayat kas berhasil direkam!', oldAmount, newAmount: amount, delta };
+      return { ok: true, message: 'Perubahan riwayat kas berhasil direkam!', oldAmount, newAmount: amount, delta, branchId };
     });
 
     if (!outcome.ok) {
@@ -231,7 +331,12 @@ export async function updateLedgerEntry(formData: FormData) {
       action: 'LEDGER_ENTRY_UPDATED',
       targetType: 'OperationalLedger',
       targetId: id,
-      details: { oldAmount: outcome.oldAmount, newAmount: outcome.newAmount, balanceDelta: outcome.delta },
+      details: {
+        oldAmount: outcome.oldAmount,
+        newAmount: outcome.newAmount,
+        balanceDelta: outcome.delta,
+        branchId: outcome.branchId,
+      },
     });
 
     revalidatePath('/admin');

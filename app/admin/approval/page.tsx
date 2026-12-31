@@ -4,9 +4,16 @@ import { revalidatePath } from 'next/cache';
 import Link from 'next/link';
 import ApprovalTable, { type ApprovalMonthBucket } from '@/app/components/ApprovalTable';
 import Pagination from '@/app/components/Pagination';
+import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
 import { Suspense } from 'react';
 import { AlertTriangle, ArrowRight, Calendar, Clock, Lock } from 'lucide-react';
 import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
+import {
+  getSystemBranchConfig,
+  resolveBranchContext,
+  LEGACY_BRANCH_PARAM,
+  LEGACY_BRANCH_LABEL,
+} from '@/lib/branch';
 
 // WAJIB: Agar Next.js selalu menarik data terbaru
 export const dynamic = 'force-dynamic';
@@ -16,9 +23,9 @@ const MONTH_KEY_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 export default async function ApprovalPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; month?: string }>;
+  searchParams: Promise<{ page?: string; month?: string; branch?: string }>;
 }) {
-  // 1. PARSE & VALIDASI PARAMS (PAGINATION + FILTER BULAN NOTA)
+  // 1. PARSE PARAMS & KONTEKS BRANCH
   const resolvedParams = await searchParams;
   const rawPage = Number(resolvedParams?.page);
   const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
@@ -28,9 +35,53 @@ export default async function ApprovalPage({
   const limit = 10;
   const currentMonthWIB = getCurrentMonthWIB();
 
-  // 2. AMBIL RINGKASAN BULAN PENDING (RINGAN) UNTUK PILL FILTER DINAMIS & KUNCI URUTAN BULAN
+  const branchConfig = await getSystemBranchConfig();
+
+  // Hitung jumlah pending per branch saat Multi-Branch ON untuk badge di BranchSwitcher
+  const pendingBranchCounts = new Map<string, number>();
+  let legacyPendingCount = 0;
+  let preferredBranchParam: string | null = null;
+
+  if (branchConfig.multiBranchEnabled) {
+    const grouped = await prisma.expense.groupBy({
+      by: ['branchId'],
+      where: { status: 'PENDING' },
+      _count: { _all: true },
+    });
+    for (const g of grouped) {
+      if (g.branchId === null) {
+        legacyPendingCount = g._count._all;
+      } else {
+        pendingBranchCounts.set(g.branchId, g._count._all);
+      }
+    }
+    // Default ke branch aktif pertama yang memiliki antrean pending (jika URL tidak memilih branch)
+    const firstWithPending = branchConfig.branches.find((b) => (pendingBranchCounts.get(b.id) ?? 0) > 0);
+    if (firstWithPending) preferredBranchParam = firstWithPending.id;
+    else if (legacyPendingCount > 0) preferredBranchParam = LEGACY_BRANCH_PARAM;
+  }
+
+  const branchCtx = resolveBranchContext(branchConfig, resolvedParams?.branch, {
+    preferredBranchParam,
+  });
+  const branchWhere = branchConfig.multiBranchEnabled ? { branchId: branchCtx.branchId } : {};
+
+  // Helper URL builder agar query branch tetap terjaga saat klik pill bulan
+  const buildApprovalHref = (monthKey?: string | null) => {
+    const params = new URLSearchParams();
+    if (branchConfig.multiBranchEnabled && branchCtx.branchParam) {
+      params.set('branch', branchCtx.branchParam);
+    }
+    if (monthKey) {
+      params.set('month', monthKey);
+    }
+    const qs = params.toString();
+    return qs ? `/admin/approval?${qs}` : '/admin/approval';
+  };
+
+  // 2. AMBIL RINGKASAN BULAN PENDING KHUSUS BRANCH AKTIF UNTUK PILL FILTER & KUNCI URUTAN BULAN
   const allPendingMeta = await prisma.expense.findMany({
-    where: { status: 'PENDING' },
+    where: { status: 'PENDING', ...branchWhere },
     select: {
       expenseDate: true,
       amount: true,
@@ -53,7 +104,7 @@ export default async function ApprovalPage({
     }
   }
 
-  // Urutkan kronologis dari bulan terlama; HANYA bulan paling lama yang terbuka untuk verifikasi
+  // Urutkan kronologis dari bulan terlama; HANYA bulan paling lama (di branch ini) yang terbuka
   const monthBuckets: ApprovalMonthBucket[] = Array.from(bucketMap.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([monthKey, stats]) => ({
@@ -73,16 +124,17 @@ export default async function ApprovalPage({
   const currentPage = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
   const skip = (currentPage - 1) * limit;
 
-  // 3. AMBIL DATA PENDING SESUAI FILTER BULAN & HALAMAN
+  // 3. AMBIL DATA PENDING SESUAI FILTER BRANCH, BULAN & HALAMAN
   const whereClause = selectedMonth
     ? {
         status: 'PENDING' as const,
+        ...branchWhere,
         expenseDate: {
           gte: getMonthRangeWIB(selectedMonth).startDate,
           lte: getMonthRangeWIB(selectedMonth).endDate,
         },
       }
-    : { status: 'PENDING' as const };
+    : { status: 'PENDING' as const, ...branchWhere };
 
   const rawPendingList =
     filteredTotalCount > 0
@@ -99,6 +151,7 @@ export default async function ApprovalPage({
               },
             },
             category: { select: { name: true } },
+            branch: { select: { id: true, name: true } },
             attachments: true,
           },
           take: limit,
@@ -157,6 +210,27 @@ export default async function ApprovalPage({
     oldestPendingBucket && (hasPastMonthPending || isViewingLockedMonth)
   );
 
+  const branchOptions: BranchSwitcherOption[] = branchConfig.multiBranchEnabled
+    ? [
+        ...branchConfig.branches.map((b) => ({
+          param: b.id,
+          label: b.name,
+          count: pendingBranchCounts.get(b.id) ?? 0,
+          isInactive: !b.isActive,
+        })),
+        ...(legacyPendingCount > 0 || branchCtx.isLegacy
+          ? [
+              {
+                param: LEGACY_BRANCH_PARAM,
+                label: LEGACY_BRANCH_LABEL,
+                count: legacyPendingCount,
+                isLegacy: true,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
   return (
     <div className="space-y-6">
       {/* HEADER PAGE */}
@@ -166,7 +240,14 @@ export default async function ApprovalPage({
             <Clock className="w-6 h-6 text-amber-700 dark:text-amber-400" /> Verifikasi Laporan
           </h2>
           <p className="text-sm text-body mt-1">
-            Periksa bukti foto struk dan sesuaikan nominal sebelum menyetujui.
+            Periksa bukti foto struk dan sesuaikan nominal sebelum menyetujui
+            {branchConfig.multiBranchEnabled ? (
+              <>
+                {' '}— Branch <strong className="text-ink">{branchCtx.branchName}</strong>.
+              </>
+            ) : (
+              '.'
+            )}
           </p>
         </div>
         <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 px-3.5 py-2 rounded-lg text-sm font-semibold border border-amber-200 dark:border-amber-800/70 flex items-center gap-2 self-start sm:self-auto tabular-nums">
@@ -176,6 +257,18 @@ export default async function ApprovalPage({
             : `${totalPendingAll} Menunggu`}
         </div>
       </div>
+
+      {/* SWITCHER BRANCH (HANYA TAMPIL SAAT MULTI-BRANCH AKTIF) */}
+      {branchConfig.multiBranchEnabled && (
+        <Suspense fallback={null}>
+          <BranchSwitcher
+            options={branchOptions}
+            selectedParam={branchCtx.branchParam}
+            helperText="Approval & kunci urutan bulan diproses terpisah per branch"
+            resetParams={['page', 'month']}
+          />
+        </Suspense>
+      )}
 
       {/* PERINGATAN KUNCI BULAN & TUNGGAKAN BULAN LALU */}
       {shouldShowAlertBanner && oldestPendingBucket && (
@@ -223,7 +316,7 @@ export default async function ApprovalPage({
 
           {selectedMonth !== oldestPendingBucket.monthKey && (
             <Link
-              href={`/admin/approval?month=${oldestPendingBucket.monthKey}`}
+              href={buildApprovalHref(oldestPendingBucket.monthKey)}
               className="px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 self-start md:self-center whitespace-nowrap"
             >
               <span>
@@ -262,7 +355,7 @@ export default async function ApprovalPage({
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
             {/* PILL SEMUA BULAN */}
             <Link
-              href="/admin/approval"
+              href={buildApprovalHref(null)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 inline-flex items-center gap-2 ${
                 selectedMonth === null
                   ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
@@ -289,7 +382,7 @@ export default async function ApprovalPage({
               return (
                 <Link
                   key={bucket.monthKey}
-                  href={`/admin/approval?month=${bucket.monthKey}`}
+                  href={buildApprovalHref(bucket.monthKey)}
                   title={
                     isBucketLocked && oldestPendingBucket
                       ? `Terkunci — selesaikan ${formatMonthLabelID(oldestPendingBucket.monthKey)} terlebih dahulu (${bucket.count} bon · ${formatRp(bucket.totalAmount)})`
@@ -339,6 +432,7 @@ export default async function ApprovalPage({
         activeUnlockedMonth={activeUnlockedMonth}
         monthBuckets={monthBuckets}
         totalPendingAll={totalPendingAll}
+        branchParam={branchCtx.branchParam}
         approveAction={handleApprove}
         rejectAction={handleReject}
       />

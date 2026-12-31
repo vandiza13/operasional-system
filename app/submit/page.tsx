@@ -5,6 +5,7 @@ import { submitReimbursement, getClaimForEdit, updateReimbursement, getClaimDeta
 import { getTechnicianStats, getTechnicianClaims, ClaimHistory } from '@/app/actions/stats';
 import { getCurrentUser } from '@/app/actions/user';
 import { getAllCategories } from '@/app/actions/categories';
+import { getBranchConfigForClient } from '@/app/actions/branches';
 import LogoutButton from '@/app/components/LogoutButton';
 import VandizaBrand from '@/app/components/VandizaBrand';
 import ThemeToggle from '@/app/components/ThemeToggle';
@@ -27,6 +28,7 @@ import {
   Calendar,
   Clock,
   Building,
+  Building2,
   XCircle,
   Edit2,
   X,
@@ -44,11 +46,13 @@ import ModalPortal from '@/app/components/ModalPortal';
 import ImageLightbox, { type LightboxImageItem } from '@/app/components/ImageLightbox';
 
 type Category = { id: string; name: string };
+type BranchOption = { id: string; name: string };
 type UserProfile = { id?: string; name: string; nik: string | null; position: string | null; phone: string | null };
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const DRAFT_STORAGE_KEY = 'ops_claim_draft_v1';
 const LAST_PLATE_STORAGE_KEY = 'ops_last_vehicle_plate_v1';
+const LAST_BRANCH_STORAGE_KEY = 'ops_last_branch_id_v1';
 
 const HISTORY_STATUS_FILTERS = [
   { key: 'ALL', label: 'Semua' },
@@ -137,12 +141,15 @@ export default function SubmitPage() {
   const [stats, setStats] = useState({ pending: 0, approved: 0, paid: 0, queuePosition: 0 });
   const [profile, setProfile] = useState<UserProfile>({ name: 'Memuat...', nik: '-', position: '-', phone: '-' });
   const [categories, setCategories] = useState<Category[]>([]);
+  const [multiBranchEnabled, setMultiBranchEnabled] = useState(false);
+  const [branches, setBranches] = useState<BranchOption[]>([]);
 
   const [claims, setClaims] = useState<ClaimHistory[]>([]);
   const [claimsLoading, setClaimsLoading] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatus, setHistoryStatus] = useState<string>('ALL');
 
+  const [branchId, setBranchId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [expenseDate, setExpenseDate] = useState(() => getTodayDateWIB());
   const [amount, setAmount] = useState('');
@@ -175,13 +182,32 @@ export default function SubmitPage() {
   useEffect(() => {
     getCurrentUser().then((data) => { if (data) setProfile(data as UserProfile); });
     getAllCategories().then((result) => { if (result.success && result.categories) setCategories(result.categories); });
+    getBranchConfigForClient().then((cfg) => {
+      if (cfg.success) {
+        setMultiBranchEnabled(cfg.multiBranchEnabled);
+        setBranches(cfg.branches);
+        if (cfg.multiBranchEnabled && cfg.branches.length > 0) {
+          setBranchId((prev) => {
+            if (prev && cfg.branches.some((b) => b.id === prev)) return prev;
+            try {
+              const savedBranch = localStorage.getItem(LAST_BRANCH_STORAGE_KEY) || '';
+              if (savedBranch && cfg.branches.some((b) => b.id === savedBranch)) return savedBranch;
+            } catch {}
+            return cfg.branches.length === 1 ? cfg.branches[0].id : '';
+          });
+        }
+      }
+    });
 
     try {
       const savedDraftRaw = localStorage.getItem(DRAFT_STORAGE_KEY);
       const lastPlate = localStorage.getItem(LAST_PLATE_STORAGE_KEY) || '';
+      const lastBranch = localStorage.getItem(LAST_BRANCH_STORAGE_KEY) || '';
       if (savedDraftRaw) {
         const parsed = JSON.parse(savedDraftRaw);
         const hasMeaningfulContent = Boolean(parsed.amount || parsed.description || parsed.kmBefore || parsed.kmAfter);
+        if (parsed.branchId) setBranchId(String(parsed.branchId));
+        else if (lastBranch) setBranchId(lastBranch);
         if (parsed.categoryId) setCategoryId(parsed.categoryId);
         if (parsed.expenseDate) setExpenseDate(parsed.expenseDate);
         if (parsed.amount) setAmount(parseDigitsOnly(String(parsed.amount)));
@@ -208,7 +234,7 @@ export default function SubmitPage() {
       if (hasAnyInput) {
         localStorage.setItem(
           DRAFT_STORAGE_KEY,
-          JSON.stringify({ categoryId, expenseDate, amount, description, vehiclePlate, kmBefore, kmAfter })
+          JSON.stringify({ branchId, categoryId, expenseDate, amount, description, vehiclePlate, kmBefore, kmAfter })
         );
       } else {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -216,10 +242,13 @@ export default function SubmitPage() {
       if (vehiclePlate.trim()) {
         localStorage.setItem(LAST_PLATE_STORAGE_KEY, vehiclePlate.trim().toUpperCase());
       }
+      if (branchId) {
+        localStorage.setItem(LAST_BRANCH_STORAGE_KEY, branchId);
+      }
     } catch {
       // Abaikan error storage
     }
-  }, [draftHydrated, categoryId, expenseDate, amount, description, vehiclePlate, kmBefore, kmAfter]);
+  }, [draftHydrated, branchId, categoryId, expenseDate, amount, description, vehiclePlate, kmBefore, kmAfter]);
 
   useEffect(() => {
     return () => {
@@ -256,11 +285,12 @@ export default function SubmitPage() {
     const q = historySearch.toLowerCase();
     return byStatus.filter((c) => {
       const cat = c.categoryName.toLowerCase();
+      const br = (c.branchName || '').toLowerCase();
       const desc = (c.cleanDescription || c.description || '').toLowerCase();
       const plate = (c.vehiclePlate || '').toLowerCase();
       const amt = String(c.amount);
       const reason = (c.rejectionReason || '').toLowerCase();
-      return cat.includes(q) || desc.includes(q) || plate.includes(q) || amt.includes(q) || reason.includes(q);
+      return cat.includes(q) || br.includes(q) || desc.includes(q) || plate.includes(q) || amt.includes(q) || reason.includes(q);
     });
   }, [claims, historyStatus, historySearch]);
 
@@ -289,6 +319,9 @@ export default function SubmitPage() {
   };
 
   const handleResubmitClaim = (claim: ClaimHistory) => {
+    if (claim.branchId && branches.some((b) => b.id === claim.branchId)) {
+      setBranchId(claim.branchId);
+    }
     setCategoryId(claim.categoryId || '');
     setExpenseDate(new Date(claim.expenseDate).toISOString().split('T')[0]);
     setAmount(String(Math.round(claim.amount)));
@@ -403,8 +436,9 @@ export default function SubmitPage() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    if (multiBranchEnabled && !branchId) return void toast.error('Branch / area operasional wajib dipilih.');
     if (!categoryId) return void toast.error('Kategori biaya wajib dipilih.');
-    if (!expenseDate) return void toast.error('Tanggal nota wajib diisi.');
+    if (!expenseDate) return void toast.error('Tanggal bon wajib diisi.');
     if (!amount || Number(amount) <= 0) return void toast.error('Nominal pengeluaran harus lebih dari Rp 0.');
     if (!description.trim()) return void toast.error('Deskripsi pekerjaan / nomor tiket wajib diisi.');
     if (isKmInvalid) return void toast.error('KM Sesudah tidak boleh lebih kecil dari KM Sebelum.');
@@ -439,6 +473,7 @@ export default function SubmitPage() {
       toast.loading('Menyimpan data laporan...', { id: toastId });
 
       const formData = new FormData();
+      if (multiBranchEnabled && branchId) formData.append('branchId', branchId);
       formData.append('amount', amount);
       formData.append('description', description.trim());
       formData.append('categoryId', categoryId);
@@ -569,6 +604,53 @@ export default function SubmitPage() {
               </div>
 
               <form onSubmit={handleSubmit} noValidate className="space-y-5 bg-surface p-5 sm:p-6 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                {/* PILIHAN BRANCH DINAMIS (HANYA MUNCUL JIKA MODE MULTI-BRANCH AKTIF) */}
+                {multiBranchEnabled && (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-body flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-muted" />
+                      <span>
+                        Branch / Area Operasional <span className="text-rose-600 dark:text-rose-400">*</span>
+                      </span>
+                    </label>
+                    {branches.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                        Belum ada daftar branch aktif. Silakan hubungi Admin / Super Admin.
+                      </div>
+                    ) : (
+                      <div role="radiogroup" aria-label="Pilih Branch Operasional" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {branches.map((b) => {
+                          const isSelected = branchId === b.id;
+                          return (
+                            <button
+                              key={b.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              disabled={loading}
+                              onClick={() => setBranchId(b.id)}
+                              className={`px-3 py-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                                isSelected
+                                  ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
+                                  : 'bg-subtle text-body border-line-strong hover:bg-muted-surface hover:text-ink'
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  isSelected
+                                    ? 'bg-emerald-400 dark:bg-emerald-600'
+                                    : 'border border-line-strong bg-surface'
+                                }`}
+                              />
+                              <span className="truncate">{b.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
                     <label htmlFor="categoryId" className="block text-xs font-semibold text-body">Kategori <span className="text-rose-600 dark:text-rose-400">*</span></label>
@@ -587,7 +669,7 @@ export default function SubmitPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="expenseDate" className="block text-xs font-semibold text-body">Tgl Nota <span className="text-rose-600 dark:text-rose-400">*</span></label>
+                    <label htmlFor="expenseDate" className="block text-xs font-semibold text-body">Tgl Bon <span className="text-rose-600 dark:text-rose-400">*</span></label>
                     <input
                       type="date"
                       id="expenseDate"
@@ -998,6 +1080,11 @@ export default function SubmitPage() {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <p className="text-sm font-bold text-ink truncate">{claim.categoryName}</p>
+                                {claim.branchName && (
+                                  <span className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                                    <Building2 className="w-2.5 h-2.5" /> {claim.branchName}
+                                  </span>
+                                )}
                                 {claim.vehiclePlate && (
                                   <span className="text-[10px] font-semibold text-body bg-muted-surface border border-line px-1.5 py-0.5 rounded inline-flex items-center gap-1 uppercase">
                                     <Car className="w-2.5 h-2.5" /> {claim.vehiclePlate}
@@ -1080,6 +1167,8 @@ export default function SubmitPage() {
           claimId={editingClaimId}
           userId={profile.id}
           categories={categories}
+          multiBranchEnabled={multiBranchEnabled}
+          branches={branches}
           onClose={() => setEditingClaimId(null)}
           onSuccess={() => {
             setEditingClaimId(null);
@@ -1103,13 +1192,30 @@ export default function SubmitPage() {
 // ============================================================================
 // MODAL EDIT BON OLEH TEKNISI (WARM FINTECH PAPER)
 // ============================================================================
-function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { claimId: string; userId?: string; categories: Category[]; onClose: () => void; onSuccess: () => void }) {
+function EditClaimModal({
+  claimId,
+  userId,
+  categories,
+  multiBranchEnabled,
+  branches,
+  onClose,
+  onSuccess,
+}: {
+  claimId: string;
+  userId?: string;
+  categories: Category[];
+  multiBranchEnabled: boolean;
+  branches: BranchOption[];
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const [formData, setFormData] = useState({
+    branchId: '',
     categoryId: '',
     expenseDate: '',
     amount: '',
@@ -1131,6 +1237,7 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
       if (res.success && res.expense) {
         const d = res.expense;
         setFormData({
+          branchId: d.branchId || '',
           categoryId: d.categoryId,
           expenseDate: new Date(d.expenseDate).toISOString().split('T')[0],
           amount: String(Math.round(d.amount)),
@@ -1220,6 +1327,7 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
 
     try {
       const payload = new FormData();
+      if (multiBranchEnabled && formData.branchId) payload.append('branchId', formData.branchId);
       payload.append('amount', formData.amount);
       payload.append('description', formData.description);
       payload.append('categoryId', formData.categoryId);
@@ -1310,6 +1418,43 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
                   </div>
                 )}
 
+                {multiBranchEnabled && branches.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-body flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-muted" /> Branch / Area Operasional
+                    </label>
+                    <div role="radiogroup" aria-label="Pilih Branch Operasional" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {branches.map((b) => {
+                        const isSelected = formData.branchId === b.id;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            disabled={submitting}
+                            onClick={() => setFormData({ ...formData, branchId: b.id })}
+                            className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                              isSelected
+                                ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
+                                : 'bg-subtle text-body border-line-strong hover:bg-muted-surface hover:text-ink'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isSelected
+                                  ? 'bg-emerald-400 dark:bg-emerald-600'
+                                  : 'border border-line-strong bg-surface'
+                              }`}
+                            />
+                            <span className="truncate">{b.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-3.5">
                   <div className="space-y-1">
                     <label className="block text-xs font-semibold text-body">Kategori</label>
@@ -1325,7 +1470,7 @@ function EditClaimModal({ claimId, userId, categories, onClose, onSuccess }: { c
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-xs font-semibold text-body">Tgl Nota</label>
+                    <label className="block text-xs font-semibold text-body">Tgl Bon</label>
                     <input
                       type="date"
                       required
@@ -1573,14 +1718,21 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
                         <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Nominal</p>
                         <p className="text-2xl font-bold text-ink mt-0.5 tabular-nums">{formatRp(claim.amount)}</p>
                       </div>
-                      <span className="px-2.5 py-1 bg-surface text-ink border border-line rounded-md text-xs font-semibold">
-                        {claim.category?.name || 'Operasional'}
-                      </span>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="px-2.5 py-1 bg-surface text-ink border border-line rounded-md text-xs font-semibold">
+                          {claim.category?.name || 'Operasional'}
+                        </span>
+                        {claim.branch?.name && (
+                          <span className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 rounded-md text-[11px] font-semibold inline-flex items-center gap-1">
+                            <Building2 className="w-3 h-3" /> {claim.branch.name}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Tanggal Nota</p>
+                        <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Tanggal Bon</p>
                         <p className="font-semibold text-ink mt-0.5 tabular-nums">
                           {new Date(claim.expenseDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
                         </p>

@@ -68,6 +68,7 @@ export async function completeDeleteAllData() {
     const payoutCount = await prisma.payoutBatch.deleteMany({});
     const expenseCount = await prisma.expense.deleteMany({});
     const categoryCount = await prisma.expenseCategory.deleteMany({});
+    await prisma.branch.deleteMany({});
     const userCount = await prisma.user.deleteMany({});
 
     const deletedRecords = {

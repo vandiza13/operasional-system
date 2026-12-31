@@ -6,6 +6,7 @@ import { getVerifiedSession } from '@/lib/session';
 import { del } from '@vercel/blob';
 import { isValidBlobUrl, parsePositiveAmount } from '@/lib/security';
 import { logSecurityEvent } from '@/lib/audit';
+import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Validasi Role Super Admin
@@ -27,7 +28,6 @@ async function safeDeleteBlobUrls(urls: string[]) {
   const validUrls = Array.from(new Set(urls.filter((url) => isValidBlobUrl(url))));
   if (validUrls.length === 0) return;
 
-  // Pastikan tidak ada ExpenseAttachment lain yang masih mereferensikan URL ini
   const stillReferenced = await prisma.expenseAttachment.findMany({
     where: { fileUrl: { in: validUrls } },
     select: { fileUrl: true },
@@ -45,7 +45,43 @@ async function safeDeleteBlobUrls(urls: string[]) {
 }
 
 /**
- * Hapus Expense secara permanen (SUPER_ADMIN ONLY) — Atomic in-transaction lookup & lock anti double-refund
+ * Refund atomik ke Buku Kas KHUSUS branch asal bon (kunci FOR UPDATE per branchId).
+ */
+async function refundToBranchLedger(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  branchId: string | null,
+  refundAmount: number,
+  description: string,
+  adminId: string
+) {
+  const lastLedgers =
+    branchId !== null
+      ? await tx.$queryRaw<{ balance: any }[]>`
+          SELECT balance FROM OperationalLedger
+          WHERE branchId = ${branchId}
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `
+      : await tx.$queryRaw<{ balance: any }[]>`
+          SELECT balance FROM OperationalLedger
+          WHERE branchId IS NULL
+          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
+        `;
+  const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+
+  await tx.operationalLedger.create({
+    data: {
+      type: 'TOP_UP',
+      amount: refundAmount,
+      balance: currentBalance + refundAmount,
+      description,
+      createdBy: adminId,
+      branchId,
+    },
+  });
+}
+
+/**
+ * Hapus Expense secara permanen (SUPER_ADMIN ONLY) — Atomic in-transaction lookup & per-branch refund lock
  */
 export async function deleteExpensePermanent(expenseId: string) {
   try {
@@ -60,11 +96,6 @@ export async function deleteExpensePermanent(expenseId: string) {
     }
 
     const deletedInfo = await prisma.$transaction(async (tx) => {
-      // Kunci ledger terlebih dahulu untuk mencegah race condition double-refund
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
-
       const expense = await tx.expense.findUnique({
         where: { id: cleanId },
         include: { attachments: { select: { fileUrl: true } } },
@@ -75,18 +106,14 @@ export async function deleteExpensePermanent(expenseId: string) {
       }
 
       if (expense.status === 'PAID' && expense.payoutBatchId) {
-        const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
         const refundAmount = Number(expense.amount);
-
-        await tx.operationalLedger.create({
-          data: {
-            type: 'TOP_UP',
-            amount: refundAmount,
-            balance: currentBalance + refundAmount,
-            description: 'Pengembalian dana (Refund) akibat penghapusan permanen bon cair',
-            createdBy: admin.id,
-          },
-        });
+        await refundToBranchLedger(
+          tx,
+          expense.branchId ?? null,
+          refundAmount,
+          'Pengembalian dana (Refund) akibat penghapusan permanen bon cair',
+          admin.id
+        );
 
         const batch = await tx.payoutBatch.findUnique({ where: { id: expense.payoutBatchId } });
         if (batch) {
@@ -105,6 +132,7 @@ export async function deleteExpensePermanent(expenseId: string) {
         attachmentUrls: expense.attachments.map((att) => att.fileUrl),
         previousStatus: expense.status,
         amount: Number(expense.amount),
+        branchId: expense.branchId ?? null,
       };
     });
 
@@ -120,7 +148,11 @@ export async function deleteExpensePermanent(expenseId: string) {
       action: 'EXPENSE_DELETED',
       targetType: 'Expense',
       targetId: cleanId,
-      details: { previousStatus: deletedInfo.previousStatus, amount: deletedInfo.amount },
+      details: {
+        previousStatus: deletedInfo.previousStatus,
+        amount: deletedInfo.amount,
+        branchId: deletedInfo.branchId,
+      },
     });
 
     revalidatePath('/admin');
@@ -137,11 +169,14 @@ export async function deleteExpensePermanent(expenseId: string) {
 }
 
 /**
- * Update Data Expense (SUPER_ADMIN ONLY) — Strict amount validation + atomic refund lock
+ * Update Data Expense (SUPER_ADMIN ONLY) — Strict amount validation + atomic per-branch refund lock
  */
 export async function updateExpenseRecord(formData: FormData) {
   try {
-    const admin = await verifySuperAdmin();
+    const [admin, branchConfig] = await Promise.all([
+      verifySuperAdmin(),
+      getSystemBranchConfig(),
+    ]);
     if (!admin) {
       return { success: false, message: 'Akses ditolak. Hanya Super Admin yang diizinkan.' };
     }
@@ -154,6 +189,7 @@ export async function updateExpenseRecord(formData: FormData) {
     const kmAfterStr = (formData.get('kmAfter') as string)?.trim();
     const status = (formData.get('status') as string)?.trim();
     const vehiclePlate = formData.get('vehiclePlate') as string | null;
+    const rawBranchParam = formData.get('branchId') as string | null;
 
     if (!id || !amountStr) {
       return { success: false, message: 'Data tidak lengkap.' };
@@ -171,6 +207,20 @@ export async function updateExpenseRecord(formData: FormData) {
     }
     if (parsedKmAfter !== null && (!Number.isFinite(parsedKmAfter) || parsedKmAfter < 0)) {
       return { success: false, message: 'Nilai KM Sesudah tidak valid.' };
+    }
+
+    let nextBranchId: string | null | undefined = undefined;
+    if (rawBranchParam !== null) {
+      const cleaned = rawBranchParam.trim();
+      if (cleaned === '' || cleaned === LEGACY_BRANCH_PARAM) {
+        nextBranchId = null;
+      } else {
+        const matched = branchConfig.branches.find((b) => b.id === cleaned);
+        if (!matched) {
+          return { success: false, message: 'Branch tujuan tidak valid.' };
+        }
+        nextBranchId = matched.id;
+      }
     }
 
     const baseUpdateData: any = {
@@ -191,31 +241,37 @@ export async function updateExpenseRecord(formData: FormData) {
       baseUpdateData.vehiclePlate = cleanedPlate === '' ? null : cleanedPlate;
     }
 
-    const found = await prisma.$transaction(async (tx) => {
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
-
+    const outcome = await prisma.$transaction(async (tx) => {
       const oldExpense = await tx.expense.findUnique({ where: { id } });
-      if (!oldExpense) return false;
+      if (!oldExpense) return { ok: false, message: 'Data tidak ditemukan.' };
 
       const updateData = { ...baseUpdateData };
+      const effectiveStatus = updateData.status ?? oldExpense.status;
+
+      // Jangan izinkan pindah branch pada bon yang tetap berstatus PAID agar histori kas branch tidak timpang
+      if (
+        nextBranchId !== undefined &&
+        nextBranchId !== (oldExpense.branchId ?? null) &&
+        oldExpense.status === 'PAID' &&
+        effectiveStatus === 'PAID'
+      ) {
+        return {
+          ok: false,
+          message:
+            'Bon berstatus PAID tidak dapat dipindahkan branch-nya. Ubah status ke PENDING/APPROVED dulu agar dana dikembalikan ke kas branch asal.',
+        };
+      }
 
       if (oldExpense.status === 'PAID' && updateData.status && updateData.status !== 'PAID') {
         if (oldExpense.payoutBatchId) {
-          const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
           const refundAmount = Number(oldExpense.amount);
-          const newBalance = currentBalance + refundAmount;
-
-          await tx.operationalLedger.create({
-            data: {
-              type: 'TOP_UP',
-              amount: refundAmount,
-              balance: newBalance,
-              description: 'Pengembalian dana (Refund) akibat pembatalan bon cair',
-              createdBy: admin.id,
-            },
-          });
+          await refundToBranchLedger(
+            tx,
+            oldExpense.branchId ?? null,
+            refundAmount,
+            'Pengembalian dana (Refund) akibat pembatalan bon cair',
+            admin.id
+          );
 
           const batch = await tx.payoutBatch.findUnique({ where: { id: oldExpense.payoutBatchId } });
           if (batch) {
@@ -232,21 +288,27 @@ export async function updateExpenseRecord(formData: FormData) {
         }
       }
 
+      if (nextBranchId !== undefined) {
+        updateData.branchId = nextBranchId;
+      }
+
       await tx.expense.update({
         where: { id },
         data: updateData,
       });
 
       return {
+        ok: true,
         previousStatus: oldExpense.status,
-        newStatus: updateData.status ?? oldExpense.status,
+        newStatus: effectiveStatus,
         previousAmount: Number(oldExpense.amount),
         newAmount: amount,
+        branchId: nextBranchId !== undefined ? nextBranchId : oldExpense.branchId ?? null,
       };
     });
 
-    if (!found) {
-      return { success: false, message: 'Data tidak ditemukan.' };
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message || 'Data tidak ditemukan.' };
     }
 
     await logSecurityEvent({
@@ -255,7 +317,13 @@ export async function updateExpenseRecord(formData: FormData) {
       action: 'EXPENSE_UPDATED',
       targetType: 'Expense',
       targetId: id,
-      details: found,
+      details: {
+        previousStatus: outcome.previousStatus,
+        newStatus: outcome.newStatus,
+        previousAmount: outcome.previousAmount,
+        newAmount: outcome.newAmount,
+        branchId: outcome.branchId,
+      },
     });
 
     revalidatePath('/admin');
@@ -279,7 +347,7 @@ function sanitizeIds(ids: unknown): string[] {
 }
 
 /**
- * Bulk Hapus Permanen (SUPER_ADMIN ONLY) — Atomic in-transaction fetch & lock anti double-refund
+ * Bulk Hapus Permanen (SUPER_ADMIN ONLY) — Atomic per-branch refund lock
  */
 export async function bulkDeleteExpenses(expenseIds: string[]) {
   try {
@@ -294,10 +362,6 @@ export async function bulkDeleteExpenses(expenseIds: string[]) {
     }
 
     const txResult = await prisma.$transaction(async (tx) => {
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
-
       const targetExpenses = await tx.expense.findMany({
         where: { id: { in: validIds } },
         include: { attachments: { select: { fileUrl: true } } },
@@ -313,18 +377,34 @@ export async function bulkDeleteExpenses(expenseIds: string[]) {
       let refundedTotal = 0;
 
       if (paidWithBatch.length > 0) {
-        const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
-        const totalRefund = paidWithBatch.reduce((sum, e) => sum + Number(e.amount), 0);
+        // Kelompokkan refund per branchId agar setiap branch menerima pengembalian kasnya sendiri
+        const refundByBranch = new Map<string | null, { total: number; count: number }>();
+        for (const exp of paidWithBatch) {
+          const bKey = exp.branchId ?? null;
+          const prev = refundByBranch.get(bKey);
+          if (prev) {
+            prev.total += Number(exp.amount);
+            prev.count += 1;
+          } else {
+            refundByBranch.set(bKey, { total: Number(exp.amount), count: 1 });
+          }
+        }
 
-        await tx.operationalLedger.create({
-          data: {
-            type: 'TOP_UP',
-            amount: totalRefund,
-            balance: currentBalance + totalRefund,
-            description: `Pengembalian dana (Refund) dari hapus massal (${paidWithBatch.length} bon cair)`,
-            createdBy: admin.id,
-          },
-        });
+        const sortedBranchEntries = Array.from(refundByBranch.entries()).sort(([a], [b]) =>
+          (a ?? '').localeCompare(b ?? '')
+        );
+
+        for (const [branchId, info] of sortedBranchEntries) {
+          await refundToBranchLedger(
+            tx,
+            branchId,
+            info.total,
+            `Pengembalian dana (Refund) dari hapus massal (${info.count} bon cair)`,
+            admin.id
+          );
+          refundedTotal += info.total;
+          refundedCount += info.count;
+        }
 
         const refundByBatch = new Map<string, number>();
         for (const exp of paidWithBatch) {
@@ -343,9 +423,6 @@ export async function bulkDeleteExpenses(expenseIds: string[]) {
             });
           }
         }
-
-        refundedCount = paidWithBatch.length;
-        refundedTotal = totalRefund;
       }
 
       await tx.expense.deleteMany({
@@ -401,7 +478,7 @@ export async function bulkDeleteExpenses(expenseIds: string[]) {
 }
 
 /**
- * Bulk Ubah Status Bon (SUPER_ADMIN ONLY) — Atomic in-transaction fetch & lock anti double-refund
+ * Bulk Ubah Status Bon (SUPER_ADMIN ONLY) — Atomic per-branch refund lock
  */
 export async function bulkUpdateExpenseStatus(expenseIds: string[], newStatus: string) {
   try {
@@ -420,13 +497,9 @@ export async function bulkUpdateExpenseStatus(expenseIds: string[], newStatus: s
     }
 
     const txResult = await prisma.$transaction(async (tx) => {
-      const lastLedgers = await tx.$queryRaw<{ balance: any }[]>`
-        SELECT balance FROM OperationalLedger ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-      `;
-
       const targetExpenses = await tx.expense.findMany({
         where: { id: { in: validIds } },
-        select: { id: true, status: true, amount: true, payoutBatchId: true },
+        select: { id: true, status: true, amount: true, payoutBatchId: true, branchId: true },
       });
 
       if (targetExpenses.length === 0) {
@@ -441,18 +514,33 @@ export async function bulkUpdateExpenseStatus(expenseIds: string[], newStatus: s
         const paidWithBatch = targetExpenses.filter((e) => e.status === 'PAID' && e.payoutBatchId);
 
         if (paidWithBatch.length > 0) {
-          const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
-          const totalRefund = paidWithBatch.reduce((sum, e) => sum + Number(e.amount), 0);
+          const refundByBranch = new Map<string | null, { total: number; count: number }>();
+          for (const exp of paidWithBatch) {
+            const bKey = exp.branchId ?? null;
+            const prev = refundByBranch.get(bKey);
+            if (prev) {
+              prev.total += Number(exp.amount);
+              prev.count += 1;
+            } else {
+              refundByBranch.set(bKey, { total: Number(exp.amount), count: 1 });
+            }
+          }
 
-          await tx.operationalLedger.create({
-            data: {
-              type: 'TOP_UP',
-              amount: totalRefund,
-              balance: currentBalance + totalRefund,
-              description: `Pengembalian dana (Refund) dari ubah status massal ke ${newStatus} (${paidWithBatch.length} bon cair)`,
-              createdBy: admin.id,
-            },
-          });
+          const sortedBranchEntries = Array.from(refundByBranch.entries()).sort(([a], [b]) =>
+            (a ?? '').localeCompare(b ?? '')
+          );
+
+          for (const [branchId, info] of sortedBranchEntries) {
+            await refundToBranchLedger(
+              tx,
+              branchId,
+              info.total,
+              `Pengembalian dana (Refund) dari ubah status massal ke ${newStatus} (${info.count} bon cair)`,
+              admin.id
+            );
+            refundedTotal += info.total;
+            refundedCount += info.count;
+          }
 
           const refundByBatch = new Map<string, number>();
           for (const exp of paidWithBatch) {
@@ -471,9 +559,6 @@ export async function bulkUpdateExpenseStatus(expenseIds: string[], newStatus: s
               });
             }
           }
-
-          refundedCount = paidWithBatch.length;
-          refundedTotal = totalRefund;
         }
       }
 

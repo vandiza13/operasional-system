@@ -5,23 +5,27 @@ import { useState } from 'react';
 import { Loader2, FileSpreadsheet } from 'lucide-react';
 import { getCurrentMonthWIB } from '@/lib/date-wib';
 
-export default function ExportButton() {
+export default function ExportButton({ branchParam = null }: { branchParam?: string | null }) {
   const searchParams = useSearchParams();
   const [isDownloading, setIsDownloading] = useState(false);
 
   const handleExport = () => {
     setIsDownloading(true);
 
-    // Ambil startDate/endDate atau parameter month dari MonthFilter Dashboard
+    // Ambil startDate/endDate atau parameter month + branch dari Dashboard
     const startDate = searchParams.get('startDate') || '';
     const endDate = searchParams.get('endDate') || '';
     const month = searchParams.get('month') || getCurrentMonthWIB();
+    const activeBranch = branchParam || searchParams.get('branch') || '';
 
     let exportUrl = `/api/export?status=APPROVED`;
     if (startDate && endDate) {
       exportUrl += `&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
     } else if (month) {
       exportUrl += `&month=${encodeURIComponent(month)}`;
+    }
+    if (activeBranch) {
+      exportUrl += `&branch=${encodeURIComponent(activeBranch)}`;
     }
 
     // Trigger download langsung ke API

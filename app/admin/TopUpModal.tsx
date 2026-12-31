@@ -7,7 +7,15 @@ import { Plus, Landmark, X } from 'lucide-react';
 import ModalPortal from '@/app/components/ModalPortal';
 import { formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
 
-export default function TopUpModal() {
+export default function TopUpModal({
+  multiBranchEnabled = false,
+  branchParam = null,
+  branchName,
+}: {
+  multiBranchEnabled?: boolean;
+  branchParam?: string | null;
+  branchName?: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [amount, setAmount] = useState('');
@@ -22,6 +30,9 @@ export default function TopUpModal() {
     setIsLoading(true);
     const formData = new FormData(e.currentTarget);
     formData.set('amount', amount);
+    if (multiBranchEnabled && branchParam) {
+      formData.set('branchId', branchParam);
+    }
     const res = await topUpLedger(formData);
 
     if (res.success) {
@@ -60,8 +71,14 @@ export default function TopUpModal() {
                     <Landmark className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-ink">Top-Up Saldo Kas</h3>
-                    <p className="text-xs text-muted mt-0.5">Catat dana operasional masuk dari pusat.</p>
+                    <h3 className="text-base font-bold text-ink">
+                      Top-Up Saldo Kas{multiBranchEnabled && branchName ? ` — ${branchName}` : ''}
+                    </h3>
+                    <p className="text-xs text-muted mt-0.5">
+                      {multiBranchEnabled && branchName
+                        ? `Dana masuk dicatat khusus ke Buku Kas ${branchName}.`
+                        : 'Catat dana operasional masuk dari pusat.'}
+                    </p>
                   </div>
                 </div>
                 <button
