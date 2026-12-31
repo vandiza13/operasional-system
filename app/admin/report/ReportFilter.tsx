@@ -2,7 +2,9 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import { BarChart3, Calendar, ChevronDown } from 'lucide-react';
+import { LUXURY_EASE, triggerRouteProgress } from '@/app/components/MotionPrimitives';
 
 export default function ReportFilter() {
   const router = useRouter();
@@ -41,7 +43,11 @@ export default function ReportFilter() {
     params.set('status', st);
     params.delete('month');
 
-    router.push(`?${params.toString()}`);
+    const nextQs = params.toString();
+    if (nextQs !== searchParams.toString()) {
+      triggerRouteProgress();
+    }
+    router.push(`?${nextQs}`);
     setIsOpen(false);
   }
 
@@ -124,8 +130,17 @@ export default function ReportFilter() {
           <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
         </button>
 
+        <AnimatePresence>
         {isOpen && (
-          <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-80 bg-surface border border-line rounded-xl shadow-[0_10px_30px_rgba(20,20,19,0.08)] p-4 z-50">
+          <m.div
+            key="report-filter-popover"
+            initial={{ opacity: 0, y: -5, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: LUXURY_EASE }}
+            style={{ transformOrigin: 'top right' }}
+            className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-80 bg-surface border border-line rounded-xl shadow-[0_12px_32px_rgba(20,20,19,0.12)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] p-4 z-50"
+          >
             <div className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-body mb-1">Dari Tanggal</label>
@@ -175,8 +190,9 @@ export default function ReportFilter() {
                 </button>
               </div>
             </div>
-          </div>
+          </m.div>
         )}
+        </AnimatePresence>
       </div>
     </div>
   );

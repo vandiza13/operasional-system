@@ -39,7 +39,9 @@ export default function ExportButton({ branchParam = null }: { branchParam?: str
       type="button"
       onClick={handleExport}
       disabled={isDownloading}
-      className="bg-surface hover:bg-muted-surface text-ink border border-line-strong px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+      className={`btn-tactile bg-surface hover:bg-muted-surface text-ink border border-line-strong px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 disabled:opacity-75 disabled:cursor-wait ${
+        isDownloading ? 'btn-loading-sheen' : ''
+      }`}
     >
       {isDownloading ? (
         <>

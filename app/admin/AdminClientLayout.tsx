@@ -3,9 +3,11 @@
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AnimatePresence, m } from 'motion/react';
 import LogoutButton from '@/app/components/LogoutButton';
 import VandizaBrand from '@/app/components/VandizaBrand';
 import ThemeToggle from '@/app/components/ThemeToggle';
+import { LUXURY_SPRING } from '@/app/components/MotionPrimitives';
 
 import {
   LayoutDashboard,
@@ -22,6 +24,7 @@ import {
   ChevronDown,
   UserCircle,
   Building2,
+  Loader2,
 } from 'lucide-react';
 
 export default function AdminClientLayout({
@@ -35,6 +38,7 @@ export default function AdminClientLayout({
 }) {
   const pathname = usePathname();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Tutup dropdown saat klik di luar
@@ -48,10 +52,13 @@ export default function AdminClientLayout({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Tutup dropdown saat pindah halaman
+  // Tutup dropdown & selesaikan status loading optimistik saat pindah halaman
   useEffect(() => {
     setDropdownOpen(false);
+    setPendingPath(null);
   }, [pathname]);
+
+  const activeNavPath = pendingPath ?? pathname;
 
   // Menu Standar (Untuk ADMIN & SUPER_ADMIN) — Profil dipindah ke Header Dropdown
   const baseMenuItems = [
@@ -111,18 +118,41 @@ export default function AdminClientLayout({
           <p className="px-3 text-[11px] font-semibold text-muted uppercase tracking-wider mb-2 mt-2">Menu Utama</p>
 
           {baseMenuItems.map((item) => {
-            const isActive = pathname === item.path;
+            const isActive = activeNavPath === item.path;
+            const isLoadingItem = pendingPath === item.path && pathname !== item.path;
             return (
-              <Link key={item.path} href={item.path}>
-                <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+              <Link
+                key={item.path}
+                href={item.path}
+                onClick={() => {
+                  if (item.path !== pathname) setPendingPath(item.path);
+                }}
+                className="block"
+              >
+                <div className={`relative btn-tactile flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                   isActive
-                    ? 'bg-muted-surface text-ink font-semibold border border-line'
-                    : 'text-body font-medium hover:bg-subtle hover:text-ink border border-transparent'
-                }`}>
-                  <span className={`flex items-center justify-center ${isActive ? 'text-ink' : 'text-muted'}`}>
-                    {item.icon}
+                    ? 'text-ink font-semibold'
+                    : 'text-body font-medium hover:bg-subtle hover:text-ink'
+                } ${isLoadingItem ? 'btn-loading-sheen' : ''}`}>
+                  {isActive && (
+                    <m.span
+                      layoutId="admin-sidebar-active-pill"
+                      transition={LUXURY_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-lg bg-muted-surface border border-line"
+                    >
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-ink" />
+                    </m.span>
+                  )}
+                  <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                    <span className={`flex items-center justify-center ${isActive ? 'text-ink' : 'text-muted'}`}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.name}</span>
                   </span>
-                  <span>{item.name}</span>
+                  {isLoadingItem && (
+                    <Loader2 className="relative z-10 w-3.5 h-3.5 animate-spin text-muted shrink-0" />
+                  )}
                 </div>
               </Link>
             );
@@ -134,18 +164,41 @@ export default function AdminClientLayout({
               <div className="h-px bg-line my-4 mx-2" />
               <p className="px-3 text-[11px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wider mb-2">Super Admin</p>
               {superAdminMenuItems.map((item) => {
-                const isActive = pathname === item.path;
+                const isActive = activeNavPath === item.path;
+                const isLoadingItem = pendingPath === item.path && pathname !== item.path;
                 return (
-                  <Link key={item.path} href={item.path}>
-                    <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                  <Link
+                    key={item.path}
+                    href={item.path}
+                    onClick={() => {
+                      if (item.path !== pathname) setPendingPath(item.path);
+                    }}
+                    className="block"
+                  >
+                    <div className={`relative btn-tactile flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                       isActive
-                        ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 font-semibold border border-rose-200 dark:border-rose-800/70'
-                        : 'text-body font-medium hover:bg-subtle hover:text-ink border border-transparent'
-                    }`}>
-                      <span className={`flex items-center justify-center ${isActive ? 'text-rose-700 dark:text-rose-400' : 'text-muted'}`}>
-                        {item.icon}
+                        ? 'text-rose-800 dark:text-rose-300 font-semibold'
+                        : 'text-body font-medium hover:bg-subtle hover:text-ink'
+                    } ${isLoadingItem ? 'btn-loading-sheen' : ''}`}>
+                      {isActive && (
+                        <m.span
+                          layoutId="admin-sidebar-active-pill"
+                          transition={LUXURY_SPRING}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70"
+                        >
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-rose-700 dark:bg-rose-400" />
+                        </m.span>
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                        <span className={`flex items-center justify-center ${isActive ? 'text-rose-700 dark:text-rose-400' : 'text-muted'}`}>
+                          {item.icon}
+                        </span>
+                        <span className="truncate">{item.name}</span>
                       </span>
-                      <span>{item.name}</span>
+                      {isLoadingItem && (
+                        <Loader2 className="relative z-10 w-3.5 h-3.5 animate-spin text-rose-700 dark:text-rose-400 shrink-0" />
+                      )}
                     </div>
                   </Link>
                 );
@@ -188,7 +241,7 @@ export default function AdminClientLayout({
             <button
               type="button"
               onClick={() => setDropdownOpen(!dropdownOpen)}
-              className={`flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-lg transition-colors border ${
+              className={`btn-tactile flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-lg transition-colors border ${
                 dropdownOpen
                   ? 'bg-muted-surface border-line-strong'
                   : 'bg-surface border-line hover:bg-subtle hover:border-line-strong'
@@ -208,8 +261,17 @@ export default function AdminClientLayout({
             </button>
 
             {/* DROPDOWN MENU */}
+            <AnimatePresence>
             {dropdownOpen && (
-              <div className="absolute right-0 mt-2 w-56 bg-surface border border-line rounded-xl shadow-[0_10px_30px_rgba(20,20,19,0.08)] overflow-hidden z-50">
+              <m.div
+                key="admin-profile-dropdown"
+                initial={{ opacity: 0, y: -5, scale: 0.975 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                style={{ transformOrigin: 'top right' }}
+                className="absolute right-0 mt-2 w-56 bg-surface border border-line rounded-xl shadow-[0_12px_32px_rgba(20,20,19,0.12)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden z-50"
+              >
                 <div className="px-4 py-3 border-b border-line bg-subtle">
                   <p className="text-sm font-semibold text-ink truncate">{userName}</p>
                   <p className="text-[11px] font-medium text-muted mt-0.5">
@@ -219,7 +281,7 @@ export default function AdminClientLayout({
 
                 <div className="p-1.5 space-y-1">
                   <Link href="/profile" onClick={() => setDropdownOpen(false)}>
-                    <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-body hover:bg-muted-surface hover:text-ink transition-colors cursor-pointer">
+                    <div className="btn-tactile flex items-center gap-2.5 px-3 py-2 rounded-lg text-body hover:bg-muted-surface hover:text-ink transition-colors cursor-pointer">
                       <UserCircle className="w-4 h-4" />
                       <span className="text-sm font-medium">Profil Saya</span>
                     </div>
@@ -231,8 +293,9 @@ export default function AdminClientLayout({
                     <LogoutButton />
                   </div>
                 </div>
-              </div>
+              </m.div>
             )}
+            </AnimatePresence>
           </div>
           </div>
         </header>
@@ -240,18 +303,38 @@ export default function AdminClientLayout({
         {/* BOTTOM NAVIGATION MOBILE */}
         <nav className="md:hidden fixed bottom-0 left-0 w-full bg-surface border-t border-line z-30 flex justify-start items-center py-1.5 pb-safe overflow-x-auto gap-1 px-2">
           {menuItems.map((item) => {
-            const isActive = pathname === item.path;
-            const isSuperMenu = superAdminMenuItems.some(m => m.path === item.path);
+            const isActive = activeNavPath === item.path;
+            const isLoadingItem = pendingPath === item.path && pathname !== item.path;
+            const isSuperMenu = superAdminMenuItems.some(menuItem => menuItem.path === item.path);
 
             return (
-              <Link key={item.path} href={item.path} className="flex-shrink-0 min-w-[68px]">
-                <div className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors ${
+              <Link
+                key={item.path}
+                href={item.path}
+                onClick={() => {
+                  if (item.path !== pathname) setPendingPath(item.path);
+                }}
+                className="flex-shrink-0 min-w-[68px]"
+              >
+                <div className={`relative btn-tactile flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors ${
                   isActive
-                    ? (isSuperMenu ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300' : 'bg-muted-surface text-ink')
+                    ? (isSuperMenu ? 'text-rose-800 dark:text-rose-300' : 'text-ink')
                     : 'text-muted'
-                }`}>
-                  <span className="flex items-center justify-center mb-1">{item.icon}</span>
-                  <span className={`text-[10px] leading-none ${isActive ? 'font-semibold' : 'font-medium'}`}>
+                } ${isLoadingItem ? 'btn-loading-sheen' : ''}`}>
+                  {isActive && (
+                    <m.span
+                      layoutId="admin-mobile-nav-pill"
+                      transition={LUXURY_SPRING}
+                      aria-hidden="true"
+                      className={`absolute inset-0 rounded-lg ${
+                        isSuperMenu ? 'bg-rose-50 dark:bg-rose-950/50' : 'bg-muted-surface'
+                      }`}
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center justify-center mb-1">
+                    {isLoadingItem ? <Loader2 className="w-4 h-4 animate-spin" /> : item.icon}
+                  </span>
+                  <span className={`relative z-10 text-[10px] leading-none ${isActive ? 'font-semibold' : 'font-medium'}`}>
                     {item.shortName}
                   </span>
                 </div>

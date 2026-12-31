@@ -44,6 +44,8 @@ import { getCurrentMonthWIB, getTodayDateWIB, formatThousandsID, parseDigitsOnly
 import { compressClaimImage } from '@/lib/image-compress';
 import ModalPortal from '@/app/components/ModalPortal';
 import ImageLightbox, { type LightboxImageItem } from '@/app/components/ImageLightbox';
+import { m } from 'motion/react';
+import { AnimatedCurrency, LUXURY_SPRING } from '@/app/components/MotionPrimitives';
 
 type Category = { id: string; name: string };
 type BranchOption = { id: string; name: string };
@@ -135,6 +137,8 @@ async function uploadClaimPhotosBatch(
 
 export default function SubmitPage() {
   const [loading, setLoading] = useState(false);
+  const [submitProgress, setSubmitProgress] = useState(0);
+  const [submitStage, setSubmitStage] = useState<'upload' | 'saving' | null>(null);
   const [activeTab, setActiveTab] = useState<'form' | 'stats' | 'history'>('form');
   const [selectedMonth, setSelectedMonth] = useState(() => getCurrentMonthWIB());
 
@@ -448,12 +452,16 @@ export default function SubmitPage() {
     if (!compressedEvidence[1]) return void toast.error('Foto KM Sesudah wajib diunggah.');
 
     setLoading(true);
+    setSubmitStage('upload');
+    setSubmitProgress(8);
     const toastId = toast.loading('Mengunggah foto bukti...');
 
     try {
       if (!profile.id) {
         toast.error('Profil sesi belum termuat. Silakan muat ulang halaman.', { id: toastId });
         setLoading(false);
+        setSubmitStage(null);
+        setSubmitProgress(0);
         return;
       }
 
@@ -467,9 +475,12 @@ export default function SubmitPage() {
       }
 
       const urls = await uploadClaimPhotosBatch(uploadItems, profile.id, (pct) => {
+        setSubmitProgress(Math.max(10, Math.min(88, Math.round(pct * 0.88))));
         toast.loading(`Mengunggah foto bukti... ${pct}%`, { id: toastId });
       });
 
+      setSubmitStage('saving');
+      setSubmitProgress(94);
       toast.loading('Menyimpan data laporan...', { id: toastId });
 
       const formData = new FormData();
@@ -490,6 +501,7 @@ export default function SubmitPage() {
       const result = await submitReimbursement(formData);
 
       if (result.success) {
+        setSubmitProgress(100);
         toast.success(result.message, { id: toastId });
         resetFormState(true);
         setActiveTab('stats');
@@ -502,6 +514,8 @@ export default function SubmitPage() {
       toast.error(error?.message || 'Gagal mengirim laporan. Pastikan koneksi stabil.', { id: toastId });
     } finally {
       setLoading(false);
+      setSubmitStage(null);
+      setSubmitProgress(0);
     }
   };
 
@@ -556,7 +570,7 @@ export default function SubmitPage() {
             </div>
           </div>
 
-          {/* TAB NAVIGASI (CLEAN SEGMENTED CONTROL) */}
+          {/* TAB NAVIGASI (CLEAN SEGMENTED CONTROL + SPRING INDICATOR) */}
           <div className="grid grid-cols-3 bg-segmented p-1 rounded-xl border border-line">
             {[
               { key: 'form', label: 'Klaim', icon: <FileText className="w-4 h-4" /> },
@@ -569,13 +583,21 @@ export default function SubmitPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key as any)}
-                  className={`py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                    isActive
-                      ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(20,20,19,0.08)]'
-                      : 'text-muted hover:text-ink'
+                  className={`relative btn-tactile py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 ${
+                    isActive ? 'text-ink' : 'text-muted hover:text-ink'
                   }`}
                 >
-                  {tab.icon} {tab.label}
+                  {isActive && (
+                    <m.span
+                      layoutId="submit-tab-pill"
+                      transition={LUXURY_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-lg bg-surface shadow-[0_1px_2px_rgba(20,20,19,0.08)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    {tab.icon} {tab.label}
+                  </span>
                 </button>
               );
             })}
@@ -583,7 +605,7 @@ export default function SubmitPage() {
 
           {/* TAB 1: FORM KLAIM BARU */}
           {activeTab === 'form' && (
-            <div className="space-y-4">
+            <div className="luxury-panel-in space-y-4">
               <div className="flex items-end justify-between gap-2 px-0.5">
                 <div>
                   <h3 className="text-lg font-bold text-ink tracking-tight">Formulir Klaim</h3>
@@ -629,20 +651,28 @@ export default function SubmitPage() {
                               aria-checked={isSelected}
                               disabled={loading}
                               onClick={() => setBranchId(b.id)}
-                              className={`px-3 py-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                              className={`relative btn-tactile px-3 py-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
                                 isSelected
-                                  ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
+                                  ? 'text-white dark:text-[#141413] border-transparent'
                                   : 'bg-subtle text-body border-line-strong hover:bg-muted-surface hover:text-ink'
                               }`}
                             >
+                              {isSelected && (
+                                <m.span
+                                  layoutId="submit-branch-pill"
+                                  transition={LUXURY_SPRING}
+                                  aria-hidden="true"
+                                  className="absolute inset-0 rounded-lg bg-[#141413] dark:bg-[#F3F3EE] border border-[#141413] dark:border-[#F3F3EE]"
+                                />
+                              )}
                               <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                className={`relative z-10 w-2 h-2 rounded-full shrink-0 ${
                                   isSelected
                                     ? 'bg-emerald-400 dark:bg-emerald-600'
                                     : 'border border-line-strong bg-surface'
                                 }`}
                               />
-                              <span className="truncate">{b.name}</span>
+                              <span className="relative z-10 truncate">{b.name}</span>
                             </button>
                           );
                         })}
@@ -903,14 +933,50 @@ export default function SubmitPage() {
                   </div>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 space-y-2">
                   <button
                     type="submit"
                     disabled={loading || isAnyCompressing || isKmInvalid}
-                    className="w-full py-3 px-6 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] active:scale-[0.99] text-white font-semibold text-sm rounded-lg transition-all flex justify-center items-center gap-2 disabled:bg-line disabled:text-faint disabled:cursor-not-allowed"
+                    className={`relative overflow-hidden btn-tactile w-full py-3 px-6 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-white font-semibold text-sm rounded-lg flex justify-center items-center gap-2 disabled:cursor-not-allowed ${
+                      loading || isAnyCompressing
+                        ? 'btn-loading-sheen opacity-95'
+                        : 'disabled:bg-line disabled:text-faint'
+                    }`}
                   >
-                    {loading ? 'Mengunggah...' : isAnyCompressing ? 'Memproses Foto...' : <>Kirim Laporan <Send className="w-4 h-4" /></>}
+                    {loading && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-emerald-500/25 dark:bg-emerald-600/20 transition-all duration-300 ease-out"
+                        style={{ width: `${submitProgress}%` }}
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center justify-center gap-2 tabular-nums">
+                      {loading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          {submitStage === 'saving'
+                            ? 'Menyimpan Laporan...'
+                            : `Mengunggah Foto... ${submitProgress}%`}
+                        </>
+                      ) : isAnyCompressing ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" /> Memproses Foto...
+                        </>
+                      ) : (
+                        <>
+                          Kirim Laporan <Send className="w-4 h-4" />
+                        </>
+                      )}
+                    </span>
                   </button>
+                  {loading && (
+                    <div className="w-full h-1 rounded-full bg-muted-surface overflow-hidden">
+                      <div
+                        className="h-full bg-ink rounded-full transition-all duration-300 ease-out"
+                        style={{ width: `${submitProgress}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               </form>
             </div>
@@ -918,7 +984,7 @@ export default function SubmitPage() {
 
           {/* TAB 2: STATISTIK */}
           {activeTab === 'stats' && (
-            <div className="space-y-4">
+            <div className="luxury-panel-in space-y-4">
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-lg font-bold text-ink tracking-tight">Ringkasan Laporan</h3>
 
@@ -937,7 +1003,7 @@ export default function SubmitPage() {
               </div>
 
               {/* HERO POSISI ANTREAN */}
-              <div className="bg-surface text-ink border border-line-strong p-5 rounded-xl flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+              <div className="card-metric bg-surface text-ink border border-line-strong p-5 rounded-xl flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
                 <div>
                   <p className="text-[11px] font-semibold text-muted uppercase tracking-wider">Posisi Antrean Pencairan</p>
                   <p className="text-sm text-body mt-1">Urutan giliran transfer dana Anda</p>
@@ -949,17 +1015,17 @@ export default function SubmitPage() {
 
               {/* METRIK RUPIAH */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
                   <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Sedang Dicek</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums">{formatRp(stats.pending)}</p>
+                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.pending} /></p>
                 </div>
-                <div className="bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
                   <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400 flex items-center gap-1.5"><Building className="w-3.5 h-3.5" /> Menunggu Cair</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums">{formatRp(stats.approved)}</p>
+                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.approved} /></p>
                 </div>
-                <div className="bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
                   <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" /> Sudah Cair</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums">{formatRp(stats.paid)}</p>
+                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.paid} /></p>
                 </div>
               </div>
             </div>
@@ -967,7 +1033,7 @@ export default function SubmitPage() {
 
           {/* TAB 3: RIWAYAT KLAIM */}
           {activeTab === 'history' && (
-            <div className="space-y-4">
+            <div className="luxury-panel-in space-y-4">
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-lg font-bold text-ink tracking-tight">Riwayat Klaim</h3>
 
@@ -1029,8 +1095,22 @@ export default function SubmitPage() {
               )}
 
               {claimsLoading && (
-                <div className="flex justify-center py-12">
-                  <Loader2 className="w-7 h-7 text-ink animate-spin" />
+                <div className="space-y-3" aria-label="Memuat riwayat klaim">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="bg-surface rounded-xl border border-line overflow-hidden shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                      <div className="px-4 py-2.5 bg-subtle border-b border-line flex items-center justify-between">
+                        <div className="luxury-skeleton h-5 w-20 rounded-md" />
+                        <div className="luxury-skeleton h-3.5 w-24 rounded" />
+                      </div>
+                      <div className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-2 flex-1">
+                          <div className="luxury-skeleton h-4 w-36 rounded" />
+                          <div className="luxury-skeleton h-3 w-4/5 rounded" />
+                        </div>
+                        <div className="luxury-skeleton h-5 w-24 rounded" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -1062,7 +1142,7 @@ export default function SubmitPage() {
                       <div
                         key={claim.id}
                         onClick={() => setSelectedClaimId(claim.id)}
-                        className={`bg-surface hover:border-line-strong rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden cursor-pointer transition-colors ${
+                        className={`card-luxury bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden cursor-pointer ${
                           claim.status === 'REJECTED' ? 'border-rose-200 dark:border-rose-800/70' : 'border-line'
                         }`}
                       >
@@ -1385,11 +1465,11 @@ function EditClaimModal({
     <ModalPortal onClose={submitting ? undefined : onClose}>
       <div
         onClick={() => { if (!submitting) onClose(); }}
-        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50 animate-in fade-in duration-150"
+        className="luxury-backdrop-in fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+          className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
         >
           <div className="px-6 py-4 border-b border-line flex justify-between items-center shrink-0">
             <div>
@@ -1403,7 +1483,18 @@ function EditClaimModal({
 
           <div className="p-6 overflow-y-auto flex-1">
             {loading ? (
-              <div className="py-12 flex justify-center"><Loader2 className="w-7 h-7 text-ink animate-spin" /></div>
+              <div className="space-y-4 py-1" aria-label="Memuat formulir edit">
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div className="luxury-skeleton h-11 rounded-lg" />
+                  <div className="luxury-skeleton h-11 rounded-lg" />
+                </div>
+                <div className="luxury-skeleton h-12 rounded-lg" />
+                <div className="luxury-skeleton h-20 rounded-lg" />
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div className="luxury-skeleton h-11 rounded-lg" />
+                  <div className="luxury-skeleton h-11 rounded-lg" />
+                </div>
+              </div>
             ) : loadError ? (
               <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-lg flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
@@ -1434,20 +1525,28 @@ function EditClaimModal({
                             aria-checked={isSelected}
                             disabled={submitting}
                             onClick={() => setFormData({ ...formData, branchId: b.id })}
-                            className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                            className={`relative btn-tactile px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${
                               isSelected
-                                ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
+                                ? 'text-white dark:text-[#141413] border-transparent'
                                 : 'bg-subtle text-body border-line-strong hover:bg-muted-surface hover:text-ink'
                             }`}
                           >
+                            {isSelected && (
+                              <m.span
+                                layoutId="edit-claim-branch-pill"
+                                transition={LUXURY_SPRING}
+                                aria-hidden="true"
+                                className="absolute inset-0 rounded-lg bg-[#141413] dark:bg-[#F3F3EE] border border-[#141413] dark:border-[#F3F3EE]"
+                              />
+                            )}
                             <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
+                              className={`relative z-10 w-2 h-2 rounded-full shrink-0 ${
                                 isSelected
                                   ? 'bg-emerald-400 dark:bg-emerald-600'
                                   : 'border border-line-strong bg-surface'
                               }`}
                             />
-                            <span className="truncate">{b.name}</span>
+                            <span className="relative z-10 truncate">{b.name}</span>
                           </button>
                         );
                       })}
@@ -1595,7 +1694,7 @@ function EditClaimModal({
             <button type="button" disabled={submitting} onClick={onClose} className="px-4 py-2 text-xs font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-lg transition-colors disabled:opacity-50">
               Batal
             </button>
-            <button type="submit" form="editForm" disabled={loading || submitting || compressingCount > 0 || Boolean(loadError) || isKmInvalid} className="px-5 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50">
+            <button type="submit" form="editForm" disabled={loading || submitting || compressingCount > 0 || Boolean(loadError) || isKmInvalid} className={`btn-tactile px-5 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] rounded-lg transition-colors flex items-center gap-2 disabled:opacity-60 ${submitting || compressingCount > 0 ? 'btn-loading-sheen !opacity-90 cursor-wait' : ''}`}>
               {submitting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Menyimpan...</> : compressingCount > 0 ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Memproses Foto...</> : 'Simpan Perbaikan'}
             </button>
           </div>
@@ -1665,11 +1764,11 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
       <ModalPortal onClose={lightboxIndex !== null ? undefined : onClose}>
         <div
           onClick={onClose}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50 animate-in fade-in duration-150"
+          className="luxury-backdrop-in fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-950/50"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+            className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
           >
             <div className="px-6 py-4 border-b border-line flex justify-between items-center shrink-0">
               <div>
@@ -1683,7 +1782,14 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
 
             <div className="p-6 overflow-y-auto flex-1">
               {loading ? (
-                <div className="py-12 flex justify-center"><Loader2 className="w-7 h-7 text-ink animate-spin" /></div>
+                <div className="space-y-4 py-1" aria-label="Memuat detail klaim">
+                  <div className="luxury-skeleton h-20 rounded-xl" />
+                  <div className="luxury-skeleton h-36 rounded-xl" />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="luxury-skeleton aspect-[4/3] rounded-xl" />
+                    <div className="luxury-skeleton aspect-[4/3] rounded-xl" />
+                  </div>
+                </div>
               ) : errorMsg ? (
                 <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-lg text-rose-800 dark:text-rose-300 text-xs font-semibold">{errorMsg}</div>
               ) : (

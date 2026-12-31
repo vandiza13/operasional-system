@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import "./globals.css";
 import RegisterSW from './components/RegisterSW';
 import { ThemeProvider, type Theme } from './components/ThemeProvider';
+import { MotionProvider, TopRouteProgress } from './components/MotionPrimitives';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -52,7 +54,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className={`${geistSans.variable} ${geistMono.variable} relative min-h-screen antialiased bg-canvas text-ink`}>
         <RegisterSW />
         <ThemeProvider initialTheme={initialTheme}>
-          {children}
+          <MotionProvider>
+            <Suspense fallback={null}>
+              <TopRouteProgress />
+            </Suspense>
+            {children}
+          </MotionProvider>
         </ThemeProvider>
       </body>
     </html>

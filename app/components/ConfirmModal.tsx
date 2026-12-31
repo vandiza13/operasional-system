@@ -60,11 +60,11 @@ export default function ConfirmModal({
     <ModalPortal onClose={loading ? undefined : onClose}>
       <div
         onClick={() => { if (!loading) onClose(); }}
-        className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-stone-950/50 animate-in fade-in duration-150"
+        className="luxury-backdrop-in fixed inset-0 z-[110] flex items-center justify-center p-4 bg-stone-950/50"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="bg-surface border border-line rounded-2xl w-full max-w-md shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
+          className="luxury-modal-in bg-surface border border-line rounded-2xl w-full max-w-md shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
         >
           {/* Header */}
           <div className="px-6 py-5 border-b border-line flex items-center justify-between gap-3 shrink-0">
@@ -99,7 +99,7 @@ export default function ConfirmModal({
               type="button"
               disabled={loading}
               onClick={onClose}
-              className="w-full px-4 py-2.5 bg-surface hover:bg-muted-surface text-ink border border-line-strong font-semibold text-sm rounded-lg transition-colors disabled:opacity-50"
+              className="btn-tactile w-full px-4 py-2.5 bg-surface hover:bg-muted-surface text-ink border border-line-strong font-semibold text-sm rounded-lg transition-colors disabled:opacity-50"
             >
               {cancelText}
             </button>
@@ -107,7 +107,9 @@ export default function ConfirmModal({
               type="button"
               disabled={loading}
               onClick={onConfirm}
-              className={`w-full px-4 py-2.5 font-semibold text-sm rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 ${variantStyles.btn}`}
+              className={`btn-tactile w-full px-4 py-2.5 font-semibold text-sm rounded-lg transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center justify-center gap-2 ${variantStyles.btn} ${
+                loading ? 'btn-loading-sheen' : ''
+              }`}
             >
               {loading ? (
                 <>

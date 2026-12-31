@@ -1,41 +1,47 @@
 // OPS Reimbursement - Service Worker
-const CACHE_NAME = 'ops-cache-v2';
+const CACHE_NAME = 'ops-cache-v3';
 const OFFLINE_URL = '/offline.html';
 
-// Asset statis yang akan di-precache saat install
+const IS_LOCAL_DEV =
+  ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname) ||
+  /^192\.168\.|^10\./.test(self.location.hostname);
+
+// Asset statis yang akan di-precache saat install (hanya di produksi)
 const PRECACHE_ASSETS = [
   OFFLINE_URL,
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
 ];
 
-// Install: precache asset penting
+// Install: precache asset penting di produksi & langsung aktifkan worker terbaru
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS);
-    })
-  );
+  if (!IS_LOCAL_DEV) {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
+    );
+  }
   self.skipWaiting();
 });
 
-// Activate: hapus seluruh cache versi lama
+// Activate: hapus seluruh cache versi lama (dan hapus semua cache di local dev)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
+    caches.keys().then((cacheNames) =>
+      Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME)
+          .filter((name) => IS_LOCAL_DEV || name !== CACHE_NAME)
           .map((name) => caches.delete(name))
-      );
-    })
+      )
+    )
   );
   self.clients.claim();
 });
 
-// Fetch: Network-only untuk halaman HTML & API (aman untuk data terautentikasi),
-// Cache-first hanya untuk asset statis publik (ikon, font, CSS/JS build)
+// Fetch: bypass total di local dev; di produksi Network-only untuk HTML/API
+// dan Network-First untuk /_next/static/ agar tidak pernah menyajikan JS/CSS basi (hydration mismatch)
 self.addEventListener('fetch', (event) => {
+  if (IS_LOCAL_DEV) return;
+
   const { request } = event;
 
   if (request.method !== 'GET') return;
@@ -43,7 +49,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Navigasi HTML → selalu ambil terbaru dari server; jangan cache halaman login/dashboard
+  // Navigasi HTML → selalu ambil terbaru dari server; fallback offline.html jika putus koneksi
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(() => caches.match(OFFLINE_URL))
@@ -67,37 +73,38 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hanya cache asset statis same-origin (_next/static, icons, manifest, offline)
-  const isCacheableStatic =
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith('/_next/static/') ||
-      url.pathname.startsWith('/icons/') ||
-      url.pathname === OFFLINE_URL);
+  if (url.origin !== self.location.origin) return;
 
-  if (!isCacheableStatic) return;
+  // Ikon & offline.html → Cache-first
+  if (url.pathname.startsWith('/icons/') || url.pathname === OFFLINE_URL) {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        if (cachedResponse) return cachedResponse;
+        return fetch(request).then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
 
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-
-      return fetch(request)
+  // Next.js static chunks → Network-first (browser HTTP immutable cache tetap cepat,
+  // fallback ke SW cache hanya saat offline agar tidak pernah bentrok hydration)
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith(
+      fetch(request)
         .then((response) => {
           if (response && response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseClone);
-            });
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
-        .catch(() => {
-          if (request.destination === 'image') {
-            return new Response('', { status: 404 });
-          }
-          return new Response('', { status: 503 });
-        });
-    })
-  );
+        .catch(() => caches.match(request).then((cached) => cached || new Response('', { status: 503 })))
+    );
+  }
 });

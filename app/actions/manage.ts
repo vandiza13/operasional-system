@@ -6,7 +6,7 @@ import { getVerifiedSession } from '@/lib/session';
 import { del } from '@vercel/blob';
 import { isValidBlobUrl, parsePositiveAmount } from '@/lib/security';
 import { logSecurityEvent } from '@/lib/audit';
-import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
+import { acquireBranchLedgerLock, getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Validasi Role Super Admin
@@ -54,19 +54,7 @@ async function refundToBranchLedger(
   description: string,
   adminId: string
 ) {
-  const lastLedgers =
-    branchId !== null
-      ? await tx.$queryRaw<{ balance: any }[]>`
-          SELECT balance FROM OperationalLedger
-          WHERE branchId = ${branchId}
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `
-      : await tx.$queryRaw<{ balance: any }[]>`
-          SELECT balance FROM OperationalLedger
-          WHERE branchId IS NULL
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `;
-  const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+  const currentBalance = await acquireBranchLedgerLock(tx, branchId);
 
   await tx.operationalLedger.create({
     data: {
@@ -259,6 +247,19 @@ export async function updateExpenseRecord(formData: FormData) {
           ok: false,
           message:
             'Bon berstatus PAID tidak dapat dipindahkan branch-nya. Ubah status ke PENDING/APPROVED dulu agar dana dikembalikan ke kas branch asal.',
+        };
+      }
+
+      // Jangan izinkan mengubah nominal bon PAID secara langsung agar buku kas & payout batch tetap sinkron 100%
+      if (
+        oldExpense.status === 'PAID' &&
+        effectiveStatus === 'PAID' &&
+        Math.abs(amount - Number(oldExpense.amount)) > 0.001
+      ) {
+        return {
+          ok: false,
+          message:
+            'Nominal bon berstatus PAID tidak dapat diubah langsung. Ubah status ke APPROVED/PENDING dulu agar dana direfund ke kas branch asal, lalu koreksi dan cairkan ulang.',
         };
       }
 

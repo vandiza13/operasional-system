@@ -9,6 +9,7 @@ import { checkActionRateLimit } from '@/lib/rate-limit';
 import {
   getSystemBranchConfig,
   resolveBranchContext,
+  LEGACY_BRANCH_PARAM,
   LEGACY_BRANCH_LABEL,
   slugifyBranchFilename,
 } from '@/lib/branch';
@@ -45,6 +46,14 @@ export async function GET(req: NextRequest) {
     const branchParam = searchParams.get('branch')?.trim() || null;
 
     const branchConfig = await getSystemBranchConfig();
+    if (
+      branchConfig.multiBranchEnabled &&
+      branchParam &&
+      branchParam !== LEGACY_BRANCH_PARAM &&
+      !branchConfig.branches.some((b) => b.id === branchParam)
+    ) {
+      return NextResponse.json({ error: 'Parameter branch tidak valid.' }, { status: 400 });
+    }
     const branchCtx = resolveBranchContext(branchConfig, branchParam);
 
     let startDate: Date;

@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 
 import ManageLedgerTable from '@/app/components/ManageLedgerTable';
 import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
+import { AnimatedCurrency } from '@/app/components/MotionPrimitives';
 import { Suspense } from 'react';
 import { Wallet } from 'lucide-react';
 import {
@@ -92,14 +93,14 @@ export default async function ManageLedgerPage({
           </p>
         </div>
 
-        <div className="bg-surface text-ink px-5 py-3.5 rounded-xl border border-line-strong shadow-[0_1px_2px_rgba(20,20,19,0.04)] md:min-w-[260px]">
+        <div className="card-metric bg-surface text-ink px-5 py-3.5 rounded-xl border border-line-strong shadow-[0_1px_2px_rgba(20,20,19,0.04)] md:min-w-[260px]">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-0.5">
             {branchConfig.multiBranchEnabled
               ? `Saldo Kas — ${branchCtx.shortBranchName}`
               : 'Total Saldo Kas Tersedia'}
           </p>
           <p className="text-2xl font-bold text-ink tabular-nums tracking-tight">
-            {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(currentActualBalance)}
+            <AnimatedCurrency value={currentActualBalance} />
           </p>
         </div>
       </div>

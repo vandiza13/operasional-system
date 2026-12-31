@@ -1,9 +1,12 @@
 import prisma from '@/lib/prisma';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getVerifiedSession } from '@/lib/session';
 import TopUpModal from './TopUpModal';
 import MonthFilter from './MonthFilter';
 import ExportButton from './ExportButton';
 import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
+import { AnimatedCurrency, SubtleReveal } from '@/app/components/MotionPrimitives';
 import { Suspense } from 'react';
 import {
   Wallet,
@@ -32,6 +35,10 @@ export default async function AdminDashboard({
 }: {
   searchParams: Promise<{ month?: string; branch?: string }>;
 }) {
+  const session = await getVerifiedSession();
+  if (!session || !session.userId) redirect('/login');
+  if (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN') redirect('/submit');
+
   // 1. TENTUKAN RENTANG TANGGAL (WIB) & KONTEKS BRANCH TERISOLASI
   const resolvedParams = await searchParams;
   const [{ year, monthIndex, startDate, endDate }, branchConfig] = await Promise.all([
@@ -152,7 +159,8 @@ export default async function AdminDashboard({
       )}
 
       {/* KARTU SALDO OPERASIONAL - TIDAK TERPENGARUH FILTER BULAN, TERISOLASI PER BRANCH */}
-      <div className="bg-surface text-ink p-6 sm:p-8 rounded-xl border border-line-strong shadow-[0_1px_3px_rgba(20,20,19,0.05)]">
+      <SubtleReveal>
+      <div className="card-metric bg-surface text-ink p-6 sm:p-8 rounded-xl border border-line-strong shadow-[0_1px_3px_rgba(20,20,19,0.05)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <p className="text-xs font-semibold text-muted uppercase tracking-wider flex items-center gap-2 mb-2.5">
@@ -164,12 +172,12 @@ export default async function AdminDashboard({
                 : 'Saldo Operasional Saat Ini'}
             </p>
             <p className="text-3xl sm:text-5xl font-bold text-ink tracking-tight tabular-nums">
-              {formatRupiah(currentBalance)}
+              <AnimatedCurrency value={currentBalance} />
             </p>
           </div>
 
           <div
-            className={`px-4 py-3.5 rounded-lg border lg:max-w-md ${
+            className={`px-4 py-3.5 rounded-lg border lg:max-w-md transition-colors ${
               currentBalance >= totalAllTimeApproved
                 ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70'
                 : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70'
@@ -194,11 +202,13 @@ export default async function AdminDashboard({
           </div>
         </div>
       </div>
+      </SubtleReveal>
 
       {/* 3 KARTU RUPIAH UTAMA - DIFILTER BERDASARKAN BULAN & BRANCH */}
+      <SubtleReveal delay={0.04}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* KARTU PENDING */}
-        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+        <div className="card-metric bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted uppercase tracking-wider">Perlu Verifikasi</p>
             <span className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center">
@@ -206,7 +216,7 @@ export default async function AdminDashboard({
             </span>
           </div>
           <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
-            {formatRupiah(Number(sumPending._sum.amount || 0))}
+            <AnimatedCurrency value={Number(sumPending._sum.amount || 0)} />
           </p>
           <p className="text-xs text-muted mt-1.5 tabular-nums">
             {countPending} laporan menunggu di bulan ini
@@ -214,7 +224,7 @@ export default async function AdminDashboard({
         </div>
 
         {/* KARTU ANTREAN (APPROVED) */}
-        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+        <div className="card-metric bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted uppercase tracking-wider">Menunggu Cair</p>
             <span className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/70 flex items-center justify-center">
@@ -222,7 +232,7 @@ export default async function AdminDashboard({
             </span>
           </div>
           <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
-            {formatRupiah(Number(sumApproved._sum.amount || 0))}
+            <AnimatedCurrency value={Number(sumApproved._sum.amount || 0)} />
           </p>
           <p className="text-xs text-muted mt-1.5 tabular-nums">
             {countQueue} antrean belum ditransfer
@@ -230,7 +240,7 @@ export default async function AdminDashboard({
         </div>
 
         {/* KARTU CAIR (PAID) */}
-        <div className="bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+        <div className="card-metric bg-surface p-5 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted uppercase tracking-wider">Total Dicairkan</p>
             <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center">
@@ -238,21 +248,22 @@ export default async function AdminDashboard({
             </span>
           </div>
           <p className="text-2xl sm:text-3xl font-bold text-ink mt-3 tracking-tight tabular-nums">
-            {formatRupiah(Number(sumPaid._sum.amount || 0))}
+            <AnimatedCurrency value={Number(sumPaid._sum.amount || 0)} />
           </p>
           <p className="text-xs text-muted mt-1.5">
             Pengeluaran selesai di bulan ini
           </p>
         </div>
       </div>
+      </SubtleReveal>
 
       {/* QUICK ACTION CARDS */}
-      <div className="space-y-3">
+      <SubtleReveal delay={0.08} className="space-y-3">
         <h3 className="text-xs font-semibold text-muted uppercase tracking-wider">Aksi Cepat</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <Link
             href={`/admin/approval${branchQuerySuffix}`}
-            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+            className="card-luxury bg-surface p-5 rounded-xl border border-line hover:bg-subtle group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-10 h-10 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 rounded-lg flex items-center justify-center border border-amber-200 dark:border-amber-800/70 shrink-0">
@@ -265,12 +276,12 @@ export default async function AdminDashboard({
                 </p>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 transition-transform duration-200" />
           </Link>
 
           <Link
             href={`/admin/queue${branchQuerySuffix}`}
-            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+            className="card-luxury bg-surface p-5 rounded-xl border border-line hover:bg-subtle group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-10 h-10 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 rounded-lg flex items-center justify-center border border-blue-200 dark:border-blue-800/70 shrink-0">
@@ -283,12 +294,12 @@ export default async function AdminDashboard({
                 </p>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 transition-transform duration-200" />
           </Link>
 
           <Link
             href="/admin/technicians"
-            className="bg-surface p-5 rounded-xl border border-line hover:border-line-strong hover:bg-subtle transition-colors group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
+            className="card-luxury bg-surface p-5 rounded-xl border border-line hover:bg-subtle group flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-10 h-10 bg-muted-surface text-ink rounded-lg flex items-center justify-center border border-line shrink-0">
@@ -299,10 +310,10 @@ export default async function AdminDashboard({
                 <p className="text-xs text-muted mt-0.5 truncate tabular-nums">{countTechs} staf lapangan aktif</p>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink shrink-0 transition-colors" />
+            <ArrowUpRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 transition-transform duration-200" />
           </Link>
         </div>
-      </div>
+      </SubtleReveal>
     </div>
   );
 }

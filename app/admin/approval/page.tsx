@@ -1,7 +1,9 @@
 import prisma from '@/lib/prisma';
 import { approveReimbursement, rejectReimbursement } from '@/app/actions/admin';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { getVerifiedSession } from '@/lib/session';
 import ApprovalTable, { type ApprovalMonthBucket } from '@/app/components/ApprovalTable';
 import Pagination from '@/app/components/Pagination';
 import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
@@ -25,6 +27,10 @@ export default async function ApprovalPage({
 }: {
   searchParams: Promise<{ page?: string; month?: string; branch?: string }>;
 }) {
+  const session = await getVerifiedSession();
+  if (!session || !session.userId) redirect('/login');
+  if (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN') redirect('/submit');
+
   // 1. PARSE PARAMS & KONTEKS BRANCH
   const resolvedParams = await searchParams;
   const rawPage = Number(resolvedParams?.page);
@@ -251,7 +257,12 @@ export default async function ApprovalPage({
           </p>
         </div>
         <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 px-3.5 py-2 rounded-lg text-sm font-semibold border border-amber-200 dark:border-amber-800/70 flex items-center gap-2 self-start sm:self-auto tabular-nums">
-          <span className="w-2 h-2 rounded-full bg-amber-600" />
+          <span className="relative flex h-2 w-2 shrink-0">
+            {totalPendingAll > 0 && (
+              <span className="luxury-status-ring absolute inset-0 rounded-full bg-amber-500" />
+            )}
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+          </span>
           {selectedMonth
             ? `${filteredTotalCount} di ${formatMonthLabelID(selectedMonth, true)} · ${totalPendingAll} Total`
             : `${totalPendingAll} Menunggu`}
@@ -317,7 +328,7 @@ export default async function ApprovalPage({
           {selectedMonth !== oldestPendingBucket.monthKey && (
             <Link
               href={buildApprovalHref(oldestPendingBucket.monthKey)}
-              className="px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 self-start md:self-center whitespace-nowrap"
+              className="btn-tactile px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 self-start md:self-center whitespace-nowrap"
             >
               <span>
                 Periksa {formatMonthLabelID(oldestPendingBucket.monthKey, true)} ({oldestPendingBucket.count} Bon)
@@ -356,7 +367,7 @@ export default async function ApprovalPage({
             {/* PILL SEMUA BULAN */}
             <Link
               href={buildApprovalHref(null)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 inline-flex items-center gap-2 ${
+              className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 inline-flex items-center gap-2 ${
                 selectedMonth === null
                   ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
                   : 'bg-subtle text-body border-line-strong hover:bg-muted-surface hover:text-ink'
@@ -388,7 +399,7 @@ export default async function ApprovalPage({
                       ? `Terkunci — selesaikan ${formatMonthLabelID(oldestPendingBucket.monthKey)} terlebih dahulu (${bucket.count} bon · ${formatRp(bucket.totalAmount)})`
                       : `${formatMonthLabelID(bucket.monthKey)}: ${bucket.count} bon (${formatRp(bucket.totalAmount)})`
                   }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 inline-flex items-center gap-2 ${
+                  className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 inline-flex items-center gap-2 ${
                     isActive
                       ? 'bg-[#141413] text-white border-[#141413] dark:bg-[#F3F3EE] dark:text-[#141413] dark:border-[#F3F3EE]'
                       : isBucketLocked

@@ -89,13 +89,13 @@ export default function ImageLightbox({
   return (
     <ModalPortal onClose={onClose}>
       <div
-        className="fixed inset-0 z-[200] bg-black/95 flex flex-col items-center justify-between p-3 sm:p-5 select-none"
+        className="luxury-backdrop-in fixed inset-0 z-[200] bg-black/95 flex flex-col items-center justify-between p-3 sm:p-5 select-none"
         onClick={onClose}
       >
         {/* TOP TOOLBAR */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-5xl flex items-center justify-between gap-2 bg-[#141413] border border-white/15 rounded-xl px-3 sm:px-4 py-2.5 shadow-xl shrink-0"
+          className="luxury-modal-in w-full max-w-5xl flex items-center justify-between gap-2 bg-[#141413] border border-white/15 rounded-xl px-3 sm:px-4 py-2.5 shadow-xl shrink-0"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {hasMultiple && (
@@ -172,9 +172,9 @@ export default function ImageLightbox({
               alt={current.title}
               style={{
                 transform: `scale(${zoom}) rotate(${rotation}deg)`,
-                transition: 'transform 200ms ease',
+                transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
               }}
-              className="max-w-[90vw] sm:max-w-[78vw] max-h-[68dvh] object-contain rounded-xl shadow-2xl border border-white/10"
+              className="luxury-modal-in max-w-[90vw] sm:max-w-[78vw] max-h-[68dvh] object-contain rounded-xl shadow-2xl border border-white/10"
             />
           </div>
 

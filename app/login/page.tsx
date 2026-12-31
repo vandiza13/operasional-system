@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useEffect } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import { loginUser } from '@/app/actions/auth';
 import VandizaBrand from '@/app/components/VandizaBrand';
 import ThemeToggle from '@/app/components/ThemeToggle';
+import { LUXURY_EASE, LuxuryDots } from '@/app/components/MotionPrimitives';
 import {
   AlertTriangle,
   Eye,
@@ -54,56 +56,99 @@ export default function LoginPage() {
     return () => clearInterval(interval);
   }, [lockUntil]);
 
-  const handleLogin = async (formData: FormData) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (loading || loginSuccess || !!lockUntil || isLocked) return;
+
+    const formData = new FormData(e.currentTarget);
     setLoading(true);
     setMessage('');
 
-    const result = await loginUser(formData);
+    try {
+      const result = await loginUser(formData);
 
-    if (result.success) {
-      setLoginSuccess(true);
-      if (result.role === 'SUPER_ADMIN' || result.role === 'ADMIN') {
-        window.location.href = '/admin';
+      if (result.success) {
+        setLoginSuccess(true);
+        const destination =
+          result.role === 'SUPER_ADMIN' || result.role === 'ADMIN' ? '/admin' : '/submit';
+        window.setTimeout(() => {
+          window.location.href = destination;
+        }, 220);
       } else {
-        window.location.href = '/submit';
+        setMessage(result.message);
+        setLoading(false);
+        if (result.lockUntil) {
+          setLockUntil(result.lockUntil);
+        }
+        if (result.isLocked) {
+          setIsLocked(true);
+        }
       }
-    } else {
-      setMessage(result.message);
+    } catch {
+      setMessage('Terjadi gangguan koneksi. Silakan coba lagi.');
       setLoading(false);
-      if (result.lockUntil) {
-        setLockUntil(result.lockUntil);
-      }
-      if (result.isLocked) {
-        setIsLocked(true);
-      }
     }
   };
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:overflow-hidden bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12 font-sans">
 
-      {/* FULL SCREEN LOADING OVERLAY */}
-      {(loading || loginSuccess) && (
-        <div className="fixed inset-0 z-50 bg-canvas/95 flex items-center justify-center p-4">
-          <div className="bg-surface border border-line rounded-xl px-7 py-6 shadow-[0_12px_32px_rgba(20,20,19,0.08)] flex flex-col items-center gap-3 text-center max-w-xs w-full">
-            {loginSuccess ? (
-              <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="w-5 h-5" />
+      {/* FULL SCREEN LOADING OVERLAY (SMOOTH ENTER + EXIT) */}
+      <AnimatePresence>
+        {(loading || loginSuccess) && (
+          <m.div
+            key="login-loading-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: LUXURY_EASE }}
+            className="fixed inset-0 z-50 bg-canvas/95 flex items-center justify-center p-4"
+          >
+            <m.div
+              initial={{ opacity: 0, y: 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: 0.24, ease: LUXURY_EASE }}
+              className="bg-surface border border-line-strong rounded-2xl px-7 py-6 shadow-[0_16px_40px_rgba(20,20,19,0.12)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] flex flex-col items-center gap-4 text-center max-w-xs w-full"
+            >
+              {loginSuccess ? (
+                <div className="luxury-pop-in w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+              ) : (
+                <div className="relative w-12 h-12 flex items-center justify-center">
+                  <div className="absolute inset-0 rounded-xl border-2 border-line border-t-ink animate-spin" />
+                  <div className="w-7 h-7 bg-ink text-canvas rounded-lg flex items-center justify-center">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+              )}
+              <div>
+                <p className="text-ink font-bold text-sm tracking-tight flex items-center justify-center gap-1.5">
+                  {loginSuccess ? (
+                    'Akses Terverifikasi'
+                  ) : (
+                    <>
+                      <span>Memverifikasi Akses</span>
+                      <LuxuryDots className="text-muted" />
+                    </>
+                  )}
+                </p>
+                <p className="text-muted text-xs mt-1">
+                  {loginSuccess ? 'Mengarahkan ke dashboard Anda...' : 'Memeriksa kredensial & sesi aman'}
+                </p>
               </div>
-            ) : (
-              <Loader2 className="w-7 h-7 text-ink animate-spin" />
-            )}
-            <div>
-              <p className="text-ink font-bold text-sm tracking-tight">
-                {loginSuccess ? 'Akses Terverifikasi' : 'Memverifikasi Akses...'}
-              </p>
-              <p className="text-muted text-xs mt-1">
-                {loginSuccess ? 'Mengarahkan ke dashboard Anda...' : 'Mohon tunggu sebentar'}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="w-full">
+                {loginSuccess ? (
+                  <div className="w-full h-1 rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300" />
+                ) : (
+                  <div className="luxury-indeterminate-bar w-full h-1 rounded-full" />
+                )}
+              </div>
+            </m.div>
+          </m.div>
+        )}
+      </AnimatePresence>
 
       {/* LEFT PANEL: EDITORIAL BRAND & WORKFLOW SHOWCASE (DESKTOP) */}
       <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between bg-subtle border-r border-line lg:px-10 lg:py-7 xl:px-14 xl:py-9 h-full overflow-hidden relative">
@@ -144,7 +189,7 @@ export default function LoginPage() {
         </div>
 
         {/* CENTER EDITORIAL COPY + WORKFLOW CARD */}
-        <div className="relative z-10 max-w-xl my-auto space-y-5 xl:space-y-6">
+        <div className="luxury-panel-in relative z-10 max-w-xl my-auto space-y-5 xl:space-y-6">
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-muted">
               Manajemen Reimbursement & Kas
@@ -215,7 +260,7 @@ export default function LoginPage() {
               </a>
             </span>
           </div>
-          <span className="text-xs text-muted">Digital Solutions · 2026</span>
+          <span className="text-xs text-muted">Digital Solutions · 2027</span>
         </div>
       </aside>
 
@@ -245,7 +290,7 @@ export default function LoginPage() {
         </div>
 
         {/* CENTERED FORM */}
-        <div className="w-full max-w-[380px] mx-auto my-auto py-6 lg:py-0">
+        <div className="luxury-panel-in w-full max-w-[380px] mx-auto my-auto py-6 lg:py-0">
           <div className="bg-surface lg:bg-transparent rounded-2xl lg:rounded-none border border-line lg:border-0 p-6 sm:p-8 lg:p-0 shadow-[0_2px_12px_rgba(20,20,19,0.04)] lg:shadow-none">
             <div className="mb-5">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted-surface border border-line text-[11px] font-semibold text-body mb-3">
@@ -261,7 +306,7 @@ export default function LoginPage() {
 
             {/* Notifikasi Error */}
             {message && (
-              <div className="p-3 mb-4 border rounded-lg text-xs font-semibold flex items-start gap-2.5 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300">
+              <div className="luxury-panel-in p-3 mb-4 border rounded-lg text-xs font-semibold flex items-start gap-2.5 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                 <span>{message}</span>
               </div>
@@ -278,7 +323,7 @@ export default function LoginPage() {
                 </p>
               </div>
             ) : (
-              <form action={handleLogin} className="space-y-3.5">
+              <form onSubmit={handleLogin} className="space-y-3.5">
                 <div className="space-y-1.5">
                   <label htmlFor="login-email" className="block text-xs font-semibold text-body">
                     Email Karyawan
@@ -330,7 +375,11 @@ export default function LoginPage() {
                   <button
                     type="submit"
                     disabled={loading || loginSuccess || !!lockUntil || isLocked}
-                    className="w-full py-2.5 px-5 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] active:scale-[0.99] text-white font-semibold text-sm rounded-lg transition-all flex justify-center items-center gap-2 disabled:bg-line disabled:text-faint disabled:cursor-not-allowed"
+                    className={`group btn-tactile w-full py-2.5 px-5 bg-[#141413] hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-white font-semibold text-sm rounded-lg flex justify-center items-center gap-2 disabled:cursor-not-allowed ${
+                      loading || loginSuccess
+                        ? 'btn-loading-sheen opacity-90'
+                        : 'disabled:bg-line disabled:text-faint'
+                    }`}
                   >
                     {loading ? (
                       <>
@@ -341,7 +390,7 @@ export default function LoginPage() {
                       <span className="tabular-nums">Terkunci ({countdown})</span>
                     ) : (
                       <>
-                        Masuk ke Portal <ArrowRight className="w-4 h-4" />
+                        Masuk ke Portal <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                       </>
                     )}
                   </button>

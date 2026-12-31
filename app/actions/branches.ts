@@ -1,11 +1,29 @@
 'use server';
 
 import prisma from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { getVerifiedSession } from '@/lib/session';
 import { logSecurityEvent } from '@/lib/audit';
 
 const RESERVED_BRANCH_NAMES = new Set(['all', 'semua', 'legacy', 'pusat', 'pusat / sebelum multi-branch']);
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+function sanitizeBranchName(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/\s+/g, ' ');
+}
+
+function validateBranchName(name: string): string | null {
+  if (!name || name.length < 2) return 'Nama branch minimal 2 karakter.';
+  if (name.length > 80) return 'Nama branch maksimal 80 karakter.';
+  if (FORMULA_PREFIX_RE.test(name)) {
+    return 'Nama branch tidak boleh diawali karakter simbol (=, +, -, @).';
+  }
+  if (RESERVED_BRANCH_NAMES.has(name.toLowerCase())) {
+    return 'Nama tersebut dicadangkan sistem. Gunakan nama cabang lain.';
+  }
+  return null;
+}
 
 function revalidateBranchPaths() {
   revalidatePath('/admin');
@@ -52,7 +70,7 @@ export async function getBranchConfigForClient() {
 }
 
 /**
- * Aktifkan / Nonaktifkan Mode Multi-Branch (SUPER_ADMIN ONLY)
+ * Aktifkan / Nonaktifkan Mode Multi-Branch (SUPER_ADMIN ONLY — Atomic lock)
  */
 export async function toggleMultiBranchMode(formData: FormData) {
   try {
@@ -63,21 +81,51 @@ export async function toggleMultiBranchMode(formData: FormData) {
 
     const enabled = formData.get('enabled') === 'true';
 
-    if (enabled) {
-      const activeCount = await prisma.branch.count({ where: { isActive: true } });
-      if (activeCount === 0) {
-        return {
-          success: false,
-          message: 'Tambahkan minimal 1 branch aktif (mis. Bekasi atau Karawang) sebelum mengaktifkan Mode Multi-Branch.',
-        };
-      }
-    }
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT IGNORE INTO SystemSetting (id, multiBranchEnabled, updatedAt)
+        VALUES ('default', false, NOW())
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM SystemSetting WHERE id = 'default' FOR UPDATE
+      `;
 
-    await prisma.systemSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', multiBranchEnabled: enabled },
-      update: { multiBranchEnabled: enabled },
+      if (enabled) {
+        const activeCount = await tx.branch.count({ where: { isActive: true } });
+        if (activeCount === 0) {
+          return {
+            ok: false,
+            message: 'Tambahkan minimal 1 branch aktif (mis. Bekasi atau Karawang) sebelum mengaktifkan Mode Multi-Branch.',
+          };
+        }
+      } else {
+        // Cegah mematikan Multi-Branch saat masih ada bon PENDING/APPROVED milik cabang khusus
+        // agar antrean pencairan dan saldo kas per cabang tidak pernah tertukar
+        const openBranchedCount = await tx.expense.count({
+          where: {
+            branchId: { not: null },
+            status: { in: ['PENDING', 'APPROVED'] },
+          },
+        });
+        if (openBranchedCount > 0) {
+          return {
+            ok: false,
+            message: `Masih ada ${openBranchedCount} bon aktif (PENDING/APPROVED) yang terikat ke branch khusus. Selesaikan verifikasi/pencairan terlebih dahulu sebelum mematikan Mode Multi-Branch agar saldo kas tidak tertukar.`,
+          };
+        }
+      }
+
+      await tx.systemSetting.update({
+        where: { id: 'default' },
+        data: { multiBranchEnabled: enabled },
+      });
+
+      return { ok: true };
     });
+
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message || 'Gagal mengubah mode Multi-Branch.' };
+    }
 
     await logSecurityEvent({
       actorId: session.userId,
@@ -113,16 +161,10 @@ export async function createBranch(formData: FormData) {
     }
 
     const rawName = (formData.get('name') as string) || '';
-    const trimmedName = rawName.trim().replace(/\s+/g, ' ');
-
-    if (!trimmedName || trimmedName.length < 2) {
-      return { success: false, message: 'Nama branch minimal 2 karakter.' };
-    }
-    if (trimmedName.length > 80) {
-      return { success: false, message: 'Nama branch maksimal 80 karakter.' };
-    }
-    if (RESERVED_BRANCH_NAMES.has(trimmedName.toLowerCase())) {
-      return { success: false, message: 'Nama tersebut dicadangkan sistem. Gunakan nama cabang lain.' };
+    const trimmedName = sanitizeBranchName(rawName);
+    const validationErr = validateBranchName(trimmedName);
+    if (validationErr) {
+      return { success: false, message: validationErr };
     }
 
     const allBranches = await prisma.branch.findMany({ select: { id: true, name: true } });
@@ -148,6 +190,9 @@ export async function createBranch(formData: FormData) {
     revalidateBranchPaths();
     return { success: true, message: `Branch "${trimmedName}" berhasil ditambahkan.` };
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return { success: false, message: 'Nama branch tersebut sudah terdaftar!' };
+    }
     console.error('Error creating branch:', error);
     return { success: false, message: 'Gagal menambahkan branch baru.' };
   }
@@ -165,23 +210,26 @@ export async function updateBranch(formData: FormData) {
 
     const id = (formData.get('id') as string)?.trim();
     const rawName = (formData.get('name') as string) || '';
-    const trimmedName = rawName.trim().replace(/\s+/g, ' ');
+    const trimmedName = sanitizeBranchName(rawName);
 
-    if (!id || !trimmedName || trimmedName.length < 2) {
-      return { success: false, message: 'ID dan nama branch minimal 2 karakter wajib diisi.' };
+    if (!id) {
+      return { success: false, message: 'ID branch tidak valid.' };
     }
-    if (trimmedName.length > 80) {
-      return { success: false, message: 'Nama branch maksimal 80 karakter.' };
-    }
-    if (RESERVED_BRANCH_NAMES.has(trimmedName.toLowerCase())) {
-      return { success: false, message: 'Nama tersebut dicadangkan sistem. Gunakan nama cabang lain.' };
+    const validationErr = validateBranchName(trimmedName);
+    if (validationErr) {
+      return { success: false, message: validationErr };
     }
 
-    const allBranches = await prisma.branch.findMany({
-      where: { id: { not: id } },
-      select: { id: true, name: true },
-    });
-    const duplicate = allBranches.find((b) => b.name.toLowerCase() === trimmedName.toLowerCase());
+    const [existingTarget, otherBranches] = await Promise.all([
+      prisma.branch.findUnique({ where: { id }, select: { id: true } }),
+      prisma.branch.findMany({ where: { id: { not: id } }, select: { id: true, name: true } }),
+    ]);
+
+    if (!existingTarget) {
+      return { success: false, message: 'Branch tidak ditemukan.' };
+    }
+
+    const duplicate = otherBranches.find((b) => b.name.toLowerCase() === trimmedName.toLowerCase());
     if (duplicate) {
       return { success: false, message: `Branch "${trimmedName}" sudah ada!` };
     }
@@ -203,13 +251,16 @@ export async function updateBranch(formData: FormData) {
     revalidateBranchPaths();
     return { success: true, message: 'Nama branch berhasil diperbarui.' };
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return { success: false, message: 'Nama branch tersebut sudah digunakan!' };
+    }
     console.error('Error updating branch:', error);
     return { success: false, message: 'Gagal memperbarui branch.' };
   }
 }
 
 /**
- * Aktifkan / Nonaktifkan Branch (SUPER_ADMIN ONLY)
+ * Aktifkan / Nonaktifkan Branch (SUPER_ADMIN ONLY — Atomic lock anti 0-active-branch race)
  */
 export async function toggleBranchStatus(formData: FormData) {
   try {
@@ -221,28 +272,47 @@ export async function toggleBranchStatus(formData: FormData) {
     const id = (formData.get('id') as string)?.trim();
     if (!id) return { success: false, message: 'ID branch tidak valid.' };
 
-    const [branch, setting] = await Promise.all([
-      prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } }),
-      prisma.systemSetting.findUnique({ where: { id: 'default' }, select: { multiBranchEnabled: true } }),
-    ]);
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT IGNORE INTO SystemSetting (id, multiBranchEnabled, updatedAt)
+        VALUES ('default', false, NOW())
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM SystemSetting WHERE id = 'default' FOR UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM Branch WHERE id = ${id} FOR UPDATE
+      `;
 
-    if (!branch) return { success: false, message: 'Branch tidak ditemukan.' };
+      const [branch, setting] = await Promise.all([
+        tx.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } }),
+        tx.systemSetting.findUnique({ where: { id: 'default' }, select: { multiBranchEnabled: true } }),
+      ]);
 
-    // Cegah menonaktifkan satu-satunya branch aktif saat mode Multi-Branch ON
-    if (branch.isActive && setting?.multiBranchEnabled) {
-      const otherActive = await prisma.branch.count({ where: { isActive: true, id: { not: id } } });
-      if (otherActive === 0) {
-        return {
-          success: false,
-          message: 'Tidak dapat menonaktifkan branch terakhir yang aktif saat Mode Multi-Branch menyala.',
-        };
+      if (!branch) return { ok: false, message: 'Branch tidak ditemukan.' };
+
+      if (branch.isActive && setting?.multiBranchEnabled) {
+        const otherActive = await tx.branch.count({ where: { isActive: true, id: { not: id } } });
+        if (otherActive === 0) {
+          return {
+            ok: false,
+            message: 'Tidak dapat menonaktifkan branch terakhir yang aktif saat Mode Multi-Branch menyala.',
+          };
+        }
       }
-    }
 
-    await prisma.branch.update({
-      where: { id },
-      data: { isActive: !branch.isActive },
+      const nextActive = !branch.isActive;
+      await tx.branch.update({
+        where: { id },
+        data: { isActive: nextActive },
+      });
+
+      return { ok: true, name: branch.name, nextActive };
     });
+
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message || 'Gagal mengubah status branch.' };
+    }
 
     await logSecurityEvent({
       actorId: session.userId,
@@ -250,13 +320,13 @@ export async function toggleBranchStatus(formData: FormData) {
       action: 'BRANCH_STATUS_TOGGLED',
       targetType: 'Branch',
       targetId: id,
-      details: { name: branch.name, isActive: !branch.isActive },
+      details: { name: outcome.name, isActive: outcome.nextActive },
     });
 
     revalidateBranchPaths();
     return {
       success: true,
-      message: `Branch "${branch.name}" berhasil ${branch.isActive ? 'dinonaktifkan' : 'diaktifkan'}.`,
+      message: `Branch "${outcome.name}" berhasil ${outcome.nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`,
     };
   } catch (error) {
     console.error('Error toggling branch status:', error);
@@ -265,7 +335,7 @@ export async function toggleBranchStatus(formData: FormData) {
 }
 
 /**
- * Hapus Branch Permanen (SUPER_ADMIN ONLY — hanya jika belum dipakai bon / kas / pencairan)
+ * Hapus Branch Permanen (SUPER_ADMIN ONLY — Atomic lock mencegah ON DELETE SET NULL race condition)
  */
 export async function deleteBranch(formData: FormData) {
   try {
@@ -277,34 +347,52 @@ export async function deleteBranch(formData: FormData) {
     const id = (formData.get('id') as string)?.trim();
     if (!id) return { success: false, message: 'ID branch tidak valid.' };
 
-    const [branch, setting, expenseCount, ledgerCount, payoutCount] = await Promise.all([
-      prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } }),
-      prisma.systemSetting.findUnique({ where: { id: 'default' }, select: { multiBranchEnabled: true } }),
-      prisma.expense.count({ where: { branchId: id } }),
-      prisma.operationalLedger.count({ where: { branchId: id } }),
-      prisma.payoutBatch.count({ where: { branchId: id } }),
-    ]);
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT IGNORE INTO SystemSetting (id, multiBranchEnabled, updatedAt)
+        VALUES ('default', false, NOW())
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM SystemSetting WHERE id = 'default' FOR UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM Branch WHERE id = ${id} FOR UPDATE
+      `;
 
-    if (!branch) return { success: false, message: 'Branch tidak ditemukan.' };
+      const [branch, setting, expenseCount, ledgerCount, payoutCount] = await Promise.all([
+        tx.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } }),
+        tx.systemSetting.findUnique({ where: { id: 'default' }, select: { multiBranchEnabled: true } }),
+        tx.expense.count({ where: { branchId: id } }),
+        tx.operationalLedger.count({ where: { branchId: id } }),
+        tx.payoutBatch.count({ where: { branchId: id } }),
+      ]);
 
-    if (expenseCount > 0 || ledgerCount > 0 || payoutCount > 0) {
-      return {
-        success: false,
-        message: `Branch "${branch.name}" tidak dapat dihapus karena memiliki ${expenseCount} bon & ${ledgerCount} transaksi kas. Nonaktifkan saja agar data sejarah tetap aman.`,
-      };
-    }
+      if (!branch) return { ok: false, message: 'Branch tidak ditemukan.' };
 
-    if (branch.isActive && setting?.multiBranchEnabled) {
-      const otherActive = await prisma.branch.count({ where: { isActive: true, id: { not: id } } });
-      if (otherActive === 0) {
+      if (expenseCount > 0 || ledgerCount > 0 || payoutCount > 0) {
         return {
-          success: false,
-          message: 'Tidak dapat menghapus branch aktif terakhir saat Mode Multi-Branch menyala.',
+          ok: false,
+          message: `Branch "${branch.name}" tidak dapat dihapus karena memiliki ${expenseCount} bon & ${ledgerCount} transaksi kas. Nonaktifkan saja agar data sejarah tetap aman.`,
         };
       }
-    }
 
-    await prisma.branch.delete({ where: { id } });
+      if (branch.isActive && setting?.multiBranchEnabled) {
+        const otherActive = await tx.branch.count({ where: { isActive: true, id: { not: id } } });
+        if (otherActive === 0) {
+          return {
+            ok: false,
+            message: 'Tidak dapat menghapus branch aktif terakhir saat Mode Multi-Branch menyala.',
+          };
+        }
+      }
+
+      await tx.branch.delete({ where: { id } });
+      return { ok: true, name: branch.name };
+    });
+
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message || 'Gagal menghapus branch.' };
+    }
 
     await logSecurityEvent({
       actorId: session.userId,
@@ -312,11 +400,11 @@ export async function deleteBranch(formData: FormData) {
       action: 'BRANCH_DELETED',
       targetType: 'Branch',
       targetId: id,
-      details: { name: branch.name },
+      details: { name: outcome.name },
     });
 
     revalidateBranchPaths();
-    return { success: true, message: `Branch "${branch.name}" berhasil dihapus.` };
+    return { success: true, message: `Branch "${outcome.name}" berhasil dihapus.` };
   } catch (error) {
     console.error('Error deleting branch:', error);
     return { success: false, message: 'Gagal menghapus branch.' };

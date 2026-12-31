@@ -26,18 +26,27 @@ export default async function ReportPage(props: {
   }
 
   const resolvedParams = await props.searchParams;
-  const startDateStr = resolvedParams?.startDate;
-  const endDateStr = resolvedParams?.endDate;
-  const statusParam = resolvedParams?.status || 'APPROVED';
+  const startDateStr = resolvedParams?.startDate?.trim();
+  const endDateStr = resolvedParams?.endDate?.trim();
+  const rawStatus = (resolvedParams?.status || 'APPROVED').trim().toUpperCase();
+  const ALLOWED_REPORT_STATUSES = new Set(['ALL', 'PENDING', 'APPROVED', 'PAID', 'REJECTED']);
+  const statusParam = ALLOWED_REPORT_STATUSES.has(rawStatus) ? rawStatus : 'APPROVED';
   const rawBranch = resolvedParams?.branch;
 
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   let startDate: Date | null = null;
   let endDate: Date | null = null;
 
-  if (startDateStr && endDateStr) {
-    startDate = new Date(`${startDateStr}T00:00:00+07:00`);
-    endDate = new Date(`${endDateStr}T23:59:59+07:00`);
-  } else {
+  if (startDateStr && endDateStr && ISO_DATE_RE.test(startDateStr) && ISO_DATE_RE.test(endDateStr)) {
+    const parsedStart = new Date(`${startDateStr}T00:00:00+07:00`);
+    const parsedEnd = new Date(`${endDateStr}T23:59:59+07:00`);
+    if (!Number.isNaN(parsedStart.getTime()) && !Number.isNaN(parsedEnd.getTime()) && parsedStart <= parsedEnd) {
+      startDate = parsedStart;
+      endDate = parsedEnd;
+    }
+  }
+
+  if (!startDate || !endDate) {
     const today = new Date();
     const day = today.getDay();
     const diffToLastFriday = day >= 5 ? day - 5 : day + 2;
@@ -52,7 +61,7 @@ export default async function ReportPage(props: {
     const edStr = `${nextThursday.getFullYear()}-${String(nextThursday.getMonth() + 1).padStart(2, '0')}-${String(nextThursday.getDate()).padStart(2, '0')}`;
     const branchSuffix = rawBranch ? `&branch=${encodeURIComponent(rawBranch)}` : '';
 
-    redirect(`/admin/report?startDate=${sdStr}&endDate=${edStr}&status=APPROVED${branchSuffix}`);
+    redirect(`/admin/report?startDate=${sdStr}&endDate=${edStr}&status=${statusParam}${branchSuffix}`);
   }
 
   const branchConfig = await getSystemBranchConfig();
@@ -141,8 +150,8 @@ export default async function ReportPage(props: {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <ReportFilter />
           <ExportButton
-            startDate={startDateStr}
-            endDate={endDateStr}
+            startDate={startDateStr || ''}
+            endDate={endDateStr || ''}
             status={statusParam}
             branchParam={branchCtx.branchParam}
           />

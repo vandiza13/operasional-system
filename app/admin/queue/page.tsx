@@ -1,7 +1,10 @@
 import prisma from '@/lib/prisma';
+import { redirect } from 'next/navigation';
+import { getVerifiedSession } from '@/lib/session';
 import { getCurrentBalance } from '@/app/actions/admin';
 import QueueListClient from './QueueListClient';
 import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
+import { AnimatedCurrency } from '@/app/components/MotionPrimitives';
 import { Suspense } from 'react';
 import { Landmark } from 'lucide-react';
 import {
@@ -18,6 +21,10 @@ export default async function QueuePage({
 }: {
   searchParams: Promise<{ branch?: string }>;
 }) {
+  const session = await getVerifiedSession();
+  if (!session || !session.userId) redirect('/login');
+  if (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN') redirect('/submit');
+
   const resolvedParams = await searchParams;
   const branchConfig = await getSystemBranchConfig();
 
@@ -97,9 +104,6 @@ export default async function QueuePage({
 
   const payoutsArray = Object.values(groupedPayouts);
 
-  const formatRupiah = (angka: number) =>
-    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
-
   const branchOptions: BranchSwitcherOption[] = branchConfig.multiBranchEnabled
     ? [
         ...branchConfig.branches.map((b) => ({
@@ -144,13 +148,19 @@ export default async function QueuePage({
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="bg-surface text-body px-3.5 py-2 rounded-lg text-sm font-medium border border-line flex items-center gap-2 tabular-nums">
             <span>Saldo Kas{branchConfig.multiBranchEnabled ? ` ${branchCtx.shortBranchName}` : ''}:</span>
-            <span className={currentBalance > 0 ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-rose-700 dark:text-rose-400 font-bold'}>
-              {formatRupiah(currentBalance)}
-            </span>
+            <AnimatedCurrency
+              value={currentBalance}
+              className={currentBalance > 0 ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-rose-700 dark:text-rose-400 font-bold'}
+            />
           </div>
 
           <div className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 px-3.5 py-2 rounded-lg text-sm font-semibold border border-blue-200 dark:border-blue-800/70 flex items-center gap-2 tabular-nums">
-            <span className="w-2 h-2 rounded-full bg-blue-600" />
+            <span className="relative flex h-2 w-2 shrink-0">
+              {payoutsArray.length > 0 && (
+                <span className="luxury-status-ring absolute inset-0 rounded-full bg-blue-500" />
+              )}
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
+            </span>
             {payoutsArray.length} Antrean Teknisi
           </div>
         </div>

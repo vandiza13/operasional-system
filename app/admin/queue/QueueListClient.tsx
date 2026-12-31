@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { payoutTechnician } from '@/app/actions/admin';
 import QueueEvidenceViewer from './QueueEvidenceViewer';
 import ConfirmModal from '@/app/components/ConfirmModal';
-import { ChevronDown, Car, Hourglass, Banknote, AlertTriangle, CheckCircle2, Search, X } from 'lucide-react';
+import { ChevronDown, Car, Banknote, AlertTriangle, CheckCircle2, Search, X, Loader2 } from 'lucide-react';
 
 const formatRupiah = (angka: number) =>
   new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
@@ -157,13 +157,15 @@ function QueueRowDesktop({ item, index, currentBalance }: { item: any, index: nu
           type="button"
           onClick={() => setConfirmOpen(true)}
           disabled={isDisabled || isLoading}
-          className={`w-full px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 ${
-            isDisabled || isLoading
-              ? 'bg-muted-surface text-faint cursor-not-allowed border border-line'
-              : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+          className={`btn-tactile w-full px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 ${
+            isLoading
+              ? 'btn-loading-sheen bg-emerald-700 text-white opacity-90 cursor-wait'
+              : isDisabled
+                ? 'bg-muted-surface text-faint cursor-not-allowed border border-line'
+                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
           }`}
         >
-          {isLoading ? <Hourglass className="w-4 h-4" /> : <Banknote className="w-4 h-4" />}
+          {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Banknote className="w-4 h-4" />}
           {isLoading ? 'Memproses...' : 'Cairkan Dana'}
         </button>
         {!isBalanceSufficient && selectedIds.length > 0 && (
@@ -350,13 +352,15 @@ function QueueCardMobile({ item, index, currentBalance }: { item: any, index: nu
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={isDisabled || isLoading}
-            className={`w-full px-4 py-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 ${
-              isDisabled || isLoading
-                ? 'bg-muted-surface text-faint cursor-not-allowed border border-line'
-                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+            className={`btn-tactile w-full px-4 py-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 ${
+              isLoading
+                ? 'btn-loading-sheen bg-emerald-700 text-white opacity-90 cursor-wait'
+                : isDisabled
+                  ? 'bg-muted-surface text-faint cursor-not-allowed border border-line'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
             }`}
           >
-            {isLoading ? <Hourglass className="w-4 h-4" /> : <Banknote className="w-4 h-4" />}
+            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Banknote className="w-4 h-4" />}
             {isLoading ? 'Memproses...' : 'Cairkan Dana'}
           </button>
           {!isBalanceSufficient && selectedIds.length > 0 && (

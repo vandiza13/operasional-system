@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, m } from 'motion/react';
 import toast from 'react-hot-toast';
+import { LUXURY_EASE, LUXURY_SPRING } from './MotionPrimitives';
 import {
   CheckCircle2,
   Search,
@@ -23,6 +25,7 @@ import {
   Lock,
   ArrowRight,
   Building2,
+  Loader2,
 } from 'lucide-react';
 import ImageLightbox, { type LightboxImageItem } from './ImageLightbox';
 import {
@@ -401,6 +404,7 @@ export default function ApprovalTable({
         />
       )}
 
+      <AnimatePresence mode="popLayout" initial={false}>
       {filteredExpenses.map((item, idx) => {
         const itemMonthKey = getCurrentMonthWIB(new Date(item.expenseDate));
         const isLocked = Boolean(
@@ -427,7 +431,18 @@ export default function ApprovalTable({
         const unlockedMonthShort = activeUnlockedMonth ? formatMonthLabelID(activeUnlockedMonth, true) : 'Bulan Lalu';
 
         return (
-          <Fragment key={item.id}>
+          <m.div
+            key={item.id}
+            layout="position"
+            exit={{ opacity: 0, scale: 0.985, y: -6 }}
+            transition={{
+              layout: LUXURY_SPRING,
+              opacity: { duration: 0.16, ease: LUXURY_EASE },
+              scale: { duration: 0.16, ease: LUXURY_EASE },
+              y: { duration: 0.16, ease: LUXURY_EASE },
+            }}
+            className="space-y-4"
+          >
             {isNewMonthGroup && (
               <div className={`flex items-center gap-3 ${idx === 0 ? 'pt-0.5' : 'pt-4'}`}>
                 <div className="flex items-center gap-2 shrink-0">
@@ -463,7 +478,7 @@ export default function ApprovalTable({
             )}
 
             <div
-              className={`bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden ${
+              className={`card-metric bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden ${
                 isLocked ? 'border-line border-dashed' : 'border-line'
               }`}
             >
@@ -605,7 +620,7 @@ export default function ApprovalTable({
                         <button
                           type="button"
                           onClick={() => openGallery(item, 'RECEIPT')}
-                          className="flex-1 bg-[#141413] text-white hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:text-[#141413] dark:hover:bg-[#E2E2DA] px-3 py-2 rounded-lg text-xs font-semibold transition-colors text-left truncate flex items-center"
+                          className="btn-tactile flex-1 bg-[#141413] text-white hover:bg-[#2A2A27] dark:bg-[#F3F3EE] dark:text-[#141413] dark:hover:bg-[#E2E2DA] px-3 py-2 rounded-lg text-xs font-semibold transition-colors text-left truncate flex items-center"
                         >
                           <Receipt className="w-3.5 h-3.5 mr-2 shrink-0" /> Foto Bon / Struk (Wajib)
                         </button>
@@ -717,7 +732,7 @@ export default function ApprovalTable({
                     </div>
                   </div>
                 ) : editingId === item.id ? (
-                  <div className="space-y-3 bg-subtle p-3.5 rounded-lg border border-line">
+                  <div className="luxury-panel-in space-y-3 bg-subtle p-3.5 rounded-lg border border-line">
                     <div>
                       <label className="text-xs text-body mb-1.5 block font-semibold">Koreksi Nominal (Rp)</label>
                       <div className="relative">
@@ -737,22 +752,32 @@ export default function ApprovalTable({
                         type="button"
                         onClick={() => handleApprove(item.id, editAmount)}
                         disabled={loading === `approve-${item.id}`}
-                        className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-1"
+                        className={`btn-tactile flex-1 bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center justify-center gap-1.5 ${
+                          loading === `approve-${item.id}` ? 'btn-loading-sheen' : ''
+                        }`}
                       >
-                        <Check className="w-3.5 h-3.5" /> {loading === `approve-${item.id}` ? 'Memproses...' : 'Simpan & Setujui'}
+                        {loading === `approve-${item.id}` ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Memproses...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Simpan &amp; Setujui
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={cancelEdit}
                         disabled={loading === `approve-${item.id}`}
-                        className="px-3 py-2 bg-surface text-body hover:bg-muted-surface border border-line-strong rounded-lg text-xs font-semibold transition-colors"
+                        className="btn-tactile px-3 py-2 bg-surface text-body hover:bg-muted-surface border border-line-strong rounded-lg text-xs font-semibold transition-colors"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
                 ) : rejectingId === item.id ? (
-                  <div className="space-y-2.5 bg-rose-50/60 dark:bg-rose-950/40 p-3.5 rounded-lg border border-rose-200 dark:border-rose-800/70">
+                  <div className="luxury-panel-in space-y-2.5 bg-rose-50/60 dark:bg-rose-950/40 p-3.5 rounded-lg border border-rose-200 dark:border-rose-800/70">
                     <div>
                       <label className="text-xs text-rose-800 dark:text-rose-300 mb-1.5 block font-semibold">Alasan Penolakan</label>
                       <input
@@ -785,9 +810,17 @@ export default function ApprovalTable({
                         type="button"
                         onClick={() => handleReject(item.id)}
                         disabled={loading === `reject-${item.id}`}
-                        className="flex-1 bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                        className={`btn-tactile flex-1 bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-80 disabled:cursor-wait flex items-center justify-center gap-1.5 ${
+                          loading === `reject-${item.id}` ? 'btn-loading-sheen' : ''
+                        }`}
                       >
-                        {loading === `reject-${item.id}` ? 'Menolak...' : 'Tolak Laporan'}
+                        {loading === `reject-${item.id}` ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Menolak...
+                          </>
+                        ) : (
+                          'Tolak Laporan'
+                        )}
                       </button>
                       <button
                         type="button"
@@ -810,15 +843,25 @@ export default function ApprovalTable({
                         type="button"
                         onClick={() => handleQuickApprove(item.id, item.amount)}
                         disabled={loading !== null}
-                        className="bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
+                        className={`btn-tactile bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-60 ${
+                          loading === `quick-approve-${item.id}` ? 'btn-loading-sheen !opacity-90 cursor-wait' : ''
+                        }`}
                       >
-                        <Check className="w-3.5 h-3.5" /> {loading === `quick-approve-${item.id}` ? '...' : 'Setujui'}
+                        {loading === `quick-approve-${item.id}` ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Proses...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Setujui
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => startEdit(item)}
                         disabled={loading !== null}
-                        className="bg-surface hover:bg-muted-surface text-ink border border-line-strong px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
+                        className="btn-tactile bg-surface hover:bg-muted-surface text-ink border border-line-strong px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
                       >
                         <Edit2 className="w-3.5 h-3.5" /> Koreksi
                       </button>
@@ -826,7 +869,7 @@ export default function ApprovalTable({
                         type="button"
                         onClick={() => startReject(item)}
                         disabled={loading !== null}
-                        className="bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:bg-rose-950/75 dark:hover:bg-rose-950/80 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
+                        className="btn-tactile bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:bg-rose-950/75 dark:hover:bg-rose-950/80 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 px-2.5 py-2.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
                       >
                         <XCircle className="w-3.5 h-3.5" /> Tolak
                       </button>
@@ -836,9 +879,10 @@ export default function ApprovalTable({
               </div>
             </div>
             </div>
-          </Fragment>
+          </m.div>
         );
       })}
+      </AnimatePresence>
     </div>
   );
 }

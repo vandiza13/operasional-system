@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { getVerifiedSession } from '@/lib/session';
 import { parsePositiveAmount } from '@/lib/security';
 import { logSecurityEvent } from '@/lib/audit';
-import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
+import { acquireBranchLedgerLock, getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Validasi Role Super Admin (Database-verified via getVerifiedSession)
@@ -63,19 +63,7 @@ export async function addLedgerEntry(formData: FormData) {
     }
 
     const created = await prisma.$transaction(async (tx) => {
-      const lastLedgers =
-        targetBranchId !== null
-          ? await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId = ${targetBranchId}
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `
-          : await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId IS NULL
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `;
-      const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+      const currentBalance = await acquireBranchLedgerLock(tx, targetBranchId);
       const newBalance = currentBalance + amount;
 
       return tx.operationalLedger.create({
@@ -107,6 +95,9 @@ export async function addLedgerEntry(formData: FormData) {
     return { success: true, message: 'Berhasil melakukan Top-Up saldo kas!' };
   } catch (error) {
     console.error('Error addLedgerEntry:', error);
+    if (error instanceof Error && error.message.startsWith('CONFLICT:')) {
+      return { success: false, message: error.message.replace(/^CONFLICT:\s*/, '') };
+    }
     return { success: false, message: 'Terjadi kegagalan sistem saat mendaftarkan nilai kas.' };
   }
 }
@@ -137,20 +128,8 @@ export async function deleteLedgerEntry(ledgerId: string) {
 
       const branchId = targetMeta.branchId ?? null;
 
-      // Kunci baris saldo terbaru KHUSUS BRANCH INI untuk serialisasi penuh
-      if (branchId !== null) {
-        await tx.$queryRaw`
-          SELECT id FROM OperationalLedger
-          WHERE branchId = ${branchId}
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `;
-      } else {
-        await tx.$queryRaw`
-          SELECT id FROM OperationalLedger
-          WHERE branchId IS NULL
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `;
-      }
+      // Kunci baris induk branch + saldo terbaru KHUSUS BRANCH INI untuk serialisasi penuh
+      await acquireBranchLedgerLock(tx, branchId);
 
       const ledger = await tx.operationalLedger.findUnique({
         where: { id: cleanId },
@@ -258,19 +237,7 @@ export async function updateLedgerEntry(formData: FormData) {
 
       const branchId = targetMeta.branchId ?? null;
 
-      if (branchId !== null) {
-        await tx.$queryRaw`
-          SELECT id FROM OperationalLedger
-          WHERE branchId = ${branchId}
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `;
-      } else {
-        await tx.$queryRaw`
-          SELECT id FROM OperationalLedger
-          WHERE branchId IS NULL
-          ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-        `;
-      }
+      await acquireBranchLedgerLock(tx, branchId);
 
       const ledger = await tx.operationalLedger.findUnique({
         where: { id },

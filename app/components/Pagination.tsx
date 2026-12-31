@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { triggerRouteProgress } from './MotionPrimitives';
 
 export default function Pagination({ totalPages }: { totalPages: number }) {
   const router = useRouter();
@@ -17,6 +18,9 @@ export default function Pagination({ totalPages }: { totalPages: number }) {
   };
 
   const handlePageChange = (page: number) => {
+    if (page !== currentPage) {
+      triggerRouteProgress();
+    }
     router.push(createPageURL(page));
   };
 

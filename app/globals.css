@@ -14,6 +14,9 @@
   --body: #52524E;           /* Secondary text & labels */
   --muted: #6E6E68;          /* Metadata & helper text */
   --faint: #A3A39B;          /* Placeholders & subtle icons */
+  --ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+  --ease-tactile-release: cubic-bezier(0.25, 1.18, 0.5, 1);
   color-scheme: light;
 }
 
@@ -103,4 +106,348 @@ html.dark ::-webkit-scrollbar-thumb {
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(243, 243, 238, 0.3);
+}
+
+/* ==========================================================================
+   LUXURY FINTECH MOTION SYSTEM (120fps Compositor-Only, Zero-Blur, Silky)
+   ========================================================================== */
+
+/* Unified tactile hover + press physics — single source of truth (zero double-scale conflict) */
+button:not(:disabled):not(.no-tactile),
+.btn-tactile:not(:disabled) {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: scale, transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 260ms, 220ms, 170ms, 170ms, 170ms, 220ms, 170ms;
+  transition-timing-function:
+    var(--ease-tactile-release),
+    var(--ease-luxury),
+    ease,
+    ease,
+    ease,
+    var(--ease-luxury),
+    ease;
+}
+
+@media (hover: hover) {
+  button:not(:disabled):not(.no-tactile):not(.absolute):hover,
+  .btn-tactile:not(:disabled):not(.absolute):hover {
+    transform: translate3d(0, -1.5px, 0);
+    scale: 1.012;
+    box-shadow:
+      0 7px 16px -6px rgba(20, 20, 19, 0.18),
+      0 2px 5px -2px rgba(20, 20, 19, 0.08);
+    transition-timing-function:
+      var(--ease-luxury),
+      var(--ease-luxury),
+      ease,
+      ease,
+      ease,
+      var(--ease-luxury),
+      ease;
+  }
+  html.dark button:not(:disabled):not(.no-tactile):not(.absolute):hover,
+  html.dark .btn-tactile:not(:disabled):not(.absolute):hover {
+    box-shadow:
+      0 9px 20px -6px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(243, 243, 238, 0.12);
+  }
+  /* Keep absolute icon buttons (eye toggle, search clear X) centered cleanly */
+  button.absolute:not(:disabled):not(.no-tactile):hover {
+    scale: 1.1;
+  }
+}
+
+/* Unified press state (:active + min-duration [data-pressed] so even 20ms clicks feel velvety & weighted) */
+button:not(:disabled):not(.no-tactile):not(.absolute):active,
+.btn-tactile:not(:disabled):not(.absolute):active,
+button:not(:disabled):not(.no-tactile):not(.absolute)[data-pressed="true"],
+.btn-tactile:not(:disabled):not(.absolute)[data-pressed="true"] {
+  transform: translate3d(0, 0.5px, 0);
+  scale: 0.955;
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.12);
+  transition-duration: 85ms, 85ms, 100ms, 100ms, 100ms, 90ms, 100ms;
+  transition-timing-function: var(--ease-snappy);
+}
+
+button.absolute:not(:disabled):not(.no-tactile):active,
+button.absolute:not(:disabled):not(.no-tactile)[data-pressed="true"] {
+  scale: 0.9;
+  transition-duration: 80ms;
+  transition-timing-function: var(--ease-snappy);
+}
+
+/* Smooth focus ring transitions for inputs & selects */
+input,
+select,
+textarea {
+  transition: border-color 170ms ease, box-shadow 190ms var(--ease-luxury), background-color 170ms ease;
+}
+
+/* Layered luxury elevation for interactive cards */
+.card-luxury {
+  transition:
+    transform 240ms var(--ease-luxury),
+    scale 260ms var(--ease-tactile-release),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 240ms var(--ease-luxury);
+}
+@media (hover: hover) {
+  .card-luxury:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: var(--line-strong);
+    box-shadow:
+      0 10px 24px -12px rgba(20, 20, 19, 0.12),
+      0 2px 6px -2px rgba(20, 20, 19, 0.05);
+  }
+  html.dark .card-luxury:hover {
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.58),
+      0 1px 0 0 rgba(243, 243, 238, 0.05) inset;
+  }
+}
+.card-luxury:active {
+  transform: translate3d(0, 0, 0);
+  scale: 0.985;
+  transition-duration: 85ms;
+}
+
+/* Subtle polish for informational metric cards */
+.card-metric {
+  transition:
+    transform 240ms var(--ease-luxury),
+    border-color 180ms ease,
+    box-shadow 240ms var(--ease-luxury);
+}
+@media (hover: hover) {
+  .card-metric:hover {
+    transform: translate3d(0, -1px, 0);
+    border-color: var(--line-strong);
+    box-shadow:
+      0 6px 18px -10px rgba(20, 20, 19, 0.09),
+      0 1px 3px rgba(20, 20, 19, 0.04);
+  }
+  html.dark .card-metric:hover {
+    box-shadow:
+      0 8px 20px -10px rgba(0, 0, 0, 0.48),
+      0 1px 0 0 rgba(243, 243, 238, 0.04) inset;
+  }
+}
+
+/* Silky GPU Keyframe Entrances */
+@keyframes luxuryBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes luxuryModalIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.978);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes luxuryDropdownIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes luxuryPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes luxuryPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Compositor-only sweep (no blurred box-shadow rasterization -> silky 120fps) */
+@keyframes luxurySweep {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(210%, 0, 0);
+  }
+}
+
+@keyframes luxuryIndeterminate {
+  0% {
+    transform: translate3d(-105%, 0, 0) scaleX(0.32);
+  }
+  50% {
+    transform: translate3d(42%, 0, 0) scaleX(0.62);
+  }
+  100% {
+    transform: translate3d(185%, 0, 0) scaleX(0.32);
+  }
+}
+
+@keyframes luxuryDotPulse {
+  0%, 80%, 100% {
+    opacity: 0.28;
+    transform: translate3d(0, 0, 0) scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.08);
+  }
+}
+
+@keyframes luxuryStatusPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%, 100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.luxury-backdrop-in {
+  animation: luxuryBackdropIn 180ms var(--ease-luxury) both;
+}
+
+.luxury-modal-in {
+  animation: luxuryModalIn 230ms var(--ease-luxury) both;
+}
+
+.luxury-dropdown-in {
+  animation: luxuryDropdownIn 180ms var(--ease-luxury) both;
+  transform-origin: top right;
+}
+
+.luxury-panel-in {
+  animation: luxuryPanelIn 220ms var(--ease-luxury) both;
+}
+
+.luxury-pop-in {
+  animation: luxuryPopIn 280ms var(--ease-tactile-release) both;
+}
+
+/* Silky GPU Shimmer Skeleton (zero blur-shadow overhead) */
+.luxury-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--muted-surface);
+}
+.luxury-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 65%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: luxurySweep 1.45s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  pointer-events: none;
+}
+html.dark .luxury-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(243, 243, 238, 0.09) 50%,
+    transparent 100%
+  );
+}
+
+/* Active loading button sheen sweep */
+.btn-loading-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.btn-loading-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 60%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: luxurySweep 1.15s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  pointer-events: none;
+}
+html.dark .btn-loading-sheen::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(243, 243, 238, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+/* Indeterminate sleek progress bar track */
+.luxury-indeterminate-bar {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--muted-surface);
+}
+.luxury-indeterminate-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background-color: var(--ink);
+  border-radius: 9999px;
+  will-change: transform;
+  animation: luxuryIndeterminate 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Precision 3-dot bouncing indicator */
+.luxury-dot {
+  animation: luxuryDotPulse 1.2s ease-in-out infinite;
+}
+.luxury-dot-2 {
+  animation-delay: 150ms;
+}
+.luxury-dot-3 {
+  animation-delay: 300ms;
+}
+
+.luxury-status-ring {
+  animation: luxuryStatusPulse 2.2s var(--ease-luxury) infinite;
+}
+
+/* Keep reduced-motion gentle without disabling tactile button or loading feedback */
+@media (prefers-reduced-motion: reduce) {
+  .luxury-status-ring {
+    animation: none;
+  }
 }

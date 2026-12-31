@@ -3,14 +3,17 @@
 import { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { createTechnician } from '@/app/actions/admin';
-import { Wrench, Plus, Eye, EyeOff } from 'lucide-react';
+import { Wrench, Plus, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 export default function AddTechnicianForm() {
   const formRef = useRef<HTMLFormElement>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = async (formData: FormData) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (loading) return;
+    const formData = new FormData(e.currentTarget);
     setLoading(true);
     try {
       const result = await createTechnician(formData);
@@ -39,7 +42,7 @@ export default function AddTechnicianForm() {
         </div>
       </div>
 
-      <form ref={formRef} action={handleSubmit} className="space-y-4 mt-5">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-4 mt-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-body">
@@ -142,13 +145,19 @@ export default function AddTechnicianForm() {
           <button
             type="submit"
             disabled={loading}
-            className={`w-full px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors flex justify-center items-center gap-2 ${
-              loading
-                ? 'bg-line text-faint cursor-not-allowed'
-                : 'bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413]'
+            className={`btn-tactile w-full px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors flex justify-center items-center gap-2 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] ${
+              loading ? 'btn-loading-sheen opacity-90 cursor-wait' : ''
             }`}
           >
-            {loading ? 'Menyimpan...' : <><Plus className="w-4 h-4" /> Daftarkan Teknisi</>}
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> Menyimpan...
+              </>
+            ) : (
+              <>
+                <Plus className="w-4 h-4" /> Daftarkan Teknisi
+              </>
+            )}
           </button>
         </div>
       </form>

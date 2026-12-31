@@ -36,10 +36,12 @@ export default function ExportButton({
       type="button"
       onClick={handleExport}
       disabled={isDownloading || !startDate || !endDate}
-      className={`h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 w-full sm:w-auto ${
-        isDownloading || !startDate || !endDate
-          ? 'bg-muted-surface text-faint border border-line cursor-not-allowed'
-          : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+      className={`btn-tactile h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 w-full sm:w-auto ${
+        isDownloading
+          ? 'btn-loading-sheen bg-emerald-700 text-white opacity-90 cursor-wait'
+          : !startDate || !endDate
+            ? 'bg-muted-surface text-faint border border-line cursor-not-allowed'
+            : 'bg-emerald-700 hover:bg-emerald-800 text-white'
       }`}
     >
       {isDownloading ? (

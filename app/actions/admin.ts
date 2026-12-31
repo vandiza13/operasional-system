@@ -11,7 +11,7 @@ import { parsePositiveAmount } from '@/lib/security';
 import { generateSecureTempPassword } from '@/lib/password';
 import { logSecurityEvent } from '@/lib/audit';
 import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
-import { getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
+import { acquireBranchLedgerLock, getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Cek apakah masih ada bon PENDING pada bulan kalender WIB yang lebih lama dari bon target.
@@ -254,19 +254,7 @@ export async function topUpLedger(formData: FormData) {
     }
 
     const createdLedger = await prisma.$transaction(async (tx) => {
-      const lastLedgers =
-        targetBranchId !== null
-          ? await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId = ${targetBranchId}
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `
-          : await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId IS NULL
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `;
-      const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+      const currentBalance = await acquireBranchLedgerLock(tx, targetBranchId);
       const newBalance = currentBalance + amount;
 
       return tx.operationalLedger.create({
@@ -297,6 +285,9 @@ export async function topUpLedger(formData: FormData) {
     return { success: true, message: `Saldo berhasil ditambah: Rp ${amount.toLocaleString('id-ID')}` };
   } catch (error) {
     console.error('Failed to Top-Up:', error);
+    if (error instanceof Error && error.message.startsWith('CONFLICT:')) {
+      return { success: false, message: error.message.replace(/^CONFLICT:\s*/, '') };
+    }
     return { success: false, message: 'Gagal menambah saldo. Terjadi kesalahan sistem.' };
   }
 }
@@ -355,20 +346,8 @@ export async function payoutTechnician(formData: FormData) {
       }
       const targetBranchId = branchScopeRows[0].branchId ?? null;
 
-      // 1. Kunci baris saldo terbaru KHUSUS BRANCH INI sebelum membaca ulang bon (isolasi kas + anti double-payout)
-      const lastLedgers =
-        targetBranchId !== null
-          ? await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId = ${targetBranchId}
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `
-          : await tx.$queryRaw<{ balance: any }[]>`
-              SELECT balance FROM OperationalLedger
-              WHERE branchId IS NULL
-              ORDER BY createdAt DESC, id DESC LIMIT 1 FOR UPDATE
-            `;
-      const currentBalance = lastLedgers.length > 0 ? Number(lastLedgers[0].balance) : 0;
+      // 1. Kunci baris induk branch + saldo terbaru KHUSUS BRANCH INI sebelum membaca ulang bon (isolasi kas + anti double-payout)
+      const currentBalance = await acquireBranchLedgerLock(tx, targetBranchId);
 
       // 2. Ambil bon APPROVED KHUSUS BRANCH INI setelah kunci aktif
       const approvedExpenses = await tx.expense.findMany({

@@ -2,8 +2,10 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getCurrentMonthWIB } from '@/lib/date-wib';
+import { LUXURY_EASE, triggerRouteProgress } from '@/app/components/MotionPrimitives';
 
 const MONTHS = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -47,6 +49,9 @@ export default function MonthFilter() {
 
     const params = new URLSearchParams(searchParams.toString());
     params.set('month', newValue);
+    if (newValue !== currentMonthParam) {
+      triggerRouteProgress();
+    }
     router.push(`?${params.toString()}`);
     setIsOpen(false);
   }
@@ -58,7 +63,7 @@ export default function MonthFilter() {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="bg-surface hover:bg-subtle transition-colors px-3.5 py-2 rounded-lg border border-line-strong flex items-center gap-2.5 cursor-pointer select-none"
+        className="btn-tactile bg-surface hover:bg-subtle transition-colors px-3.5 py-2 rounded-lg border border-line-strong flex items-center gap-2.5 cursor-pointer select-none"
       >
         <Calendar className="w-4 h-4 text-body" />
 
@@ -71,8 +76,17 @@ export default function MonthFilter() {
         <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
+      <AnimatePresence>
       {isOpen && (
-        <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-72 bg-surface border border-line rounded-xl shadow-[0_10px_30px_rgba(20,20,19,0.08)] p-3.5 z-50">
+        <m.div
+          key="month-filter-popover"
+          initial={{ opacity: 0, y: -5, scale: 0.975 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -4, scale: 0.98 }}
+          transition={{ duration: 0.16, ease: LUXURY_EASE }}
+          style={{ transformOrigin: 'top right' }}
+          className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-72 bg-surface border border-line rounded-xl shadow-[0_12px_32px_rgba(20,20,19,0.12)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] p-3.5 z-50"
+        >
           <div className="flex items-center justify-between mb-3 bg-subtle border border-line p-1 rounded-lg">
             <button
               type="button"
@@ -100,7 +114,7 @@ export default function MonthFilter() {
                   key={m}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); handleSelectMonth(idx); }}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
+                  className={`btn-tactile py-2 text-xs font-semibold rounded-lg transition-colors ${
                     isCurrentSelected
                       ? 'bg-ink text-canvas'
                       : 'bg-subtle text-body hover:bg-muted-surface hover:text-ink'
@@ -111,8 +125,9 @@ export default function MonthFilter() {
               );
             })}
           </div>
-        </div>
+        </m.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

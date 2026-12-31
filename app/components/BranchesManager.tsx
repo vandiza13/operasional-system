@@ -21,6 +21,7 @@ import {
   Archive,
   Layers,
   ShieldAlert,
+  Loader2,
 } from 'lucide-react';
 
 export interface BranchRow {
@@ -207,7 +208,7 @@ export default function BranchesManager({
           type="button"
           onClick={() => setModeConfirmOpen(true)}
           disabled={togglingMode || (!multiBranchEnabled && activeBranchesCount === 0)}
-          className={`px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors shrink-0 inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed ${
+          className={`btn-tactile px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors shrink-0 inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed ${
             multiBranchEnabled
               ? 'bg-surface hover:bg-muted-surface text-ink border border-line-strong'
               : 'bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413]'
@@ -253,9 +254,19 @@ export default function BranchesManager({
               <button
                 type="submit"
                 disabled={creating}
-                className="w-full py-2.5 px-4 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                className={`btn-tactile w-full py-2.5 px-4 bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-80 disabled:cursor-wait ${
+                  creating ? 'btn-loading-sheen' : ''
+                }`}
               >
-                {creating ? 'Menyimpan...' : <><Plus className="w-4 h-4" /> Tambah Branch</>}
+                {creating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Menyimpan...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" /> Tambah Branch
+                  </>
+                )}
               </button>
             </form>
           </div>

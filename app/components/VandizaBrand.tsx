@@ -40,7 +40,7 @@ export default function VandizaBrand({ compact = false }: { compact?: boolean })
         </span>
       </div>
       <p className="text-[11px] text-muted">
-        © 2026 · Digital Solutions
+        © 2027 · Digital Solutions
       </p>
     </div>
   );
