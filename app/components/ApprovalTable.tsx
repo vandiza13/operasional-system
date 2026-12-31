@@ -49,6 +49,7 @@ interface Expense {
   amount: number;
   description: string | null;
   expenseDate: Date;
+  createdAt: Date | string;
   status: string;
   user: {
     id: string;
@@ -71,7 +72,7 @@ const QUICK_REJECT_REASONS = [
   'Foto struk buram / tidak terbaca',
   'Nominal tidak sesuai struk',
   'Foto KM tidak lengkap / tidak sesuai',
-  'Tanggal nota tidak sesuai',
+  'Tanggal bon tidak sesuai',
   'Laporan duplikat',
 ];
 
@@ -209,6 +210,23 @@ export default function ApprovalTable({
       year: 'numeric',
       timeZone: 'Asia/Jakarta',
     });
+
+  const formatDateTimeWIB = (date: Date | string) => {
+    const d = new Date(date);
+    const datePart = d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    });
+    const timePart = d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    });
+    return `${datePart}, ${timePart} WIB`;
+  };
 
   const handleDownload = async (url: string, filename: string) => {
     try {
@@ -461,7 +479,15 @@ export default function ApprovalTable({
                     )}
                     <span className="text-line-strong">/</span>
                     <span className={isDifferentFromCurrentMonth ? 'font-semibold text-ink' : undefined}>
-                      {formatDate(item.expenseDate)}
+                      Tgl Bon: {formatDate(item.expenseDate)}
+                    </span>
+                    <span className="text-line-strong">/</span>
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title="Waktu bon diinput oleh teknisi"
+                    >
+                      <Clock className="w-3 h-3 shrink-0" />
+                      Diinput: {formatDateTimeWIB(item.createdAt)}
                     </span>
                   </div>
                 </div>
@@ -469,7 +495,7 @@ export default function ApprovalTable({
               <div className="flex items-center gap-2 flex-wrap">
                 {isDifferentFromCurrentMonth && (
                   <span className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800/70 inline-flex items-center gap-1 tabular-nums">
-                    <Calendar className="w-3 h-3" /> Nota {formatMonthLabelID(itemMonthKey, true)}
+                    <Calendar className="w-3 h-3" /> Bon {formatMonthLabelID(itemMonthKey, true)}
                   </span>
                 )}
                 {item.category?.name && (

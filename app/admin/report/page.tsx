@@ -63,7 +63,7 @@ export default async function ReportPage(props: {
       user: { select: { name: true, nik: true, phone: true } },
       category: { select: { name: true } },
     },
-    orderBy: { expenseDate: 'asc' }
+    orderBy: [{ expenseDate: 'asc' }, { createdAt: 'asc' }]
   });
 
   const totalAmount = expenses.reduce((sum, exp) => sum + Number(exp.amount), 0);
@@ -71,6 +71,21 @@ export default async function ReportPage(props: {
     new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
   const formatDate = (date: Date) =>
     date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
+  const formatDateTimeWIB = (date: Date) => {
+    const datePart = date.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    });
+    const timePart = date.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    });
+    return `${datePart}, ${timePart} WIB`;
+  };
 
   return (
     <div className="space-y-6">
@@ -131,7 +146,10 @@ export default async function ReportPage(props: {
                   <div className="min-w-0">
                     <p className="font-bold text-ink text-sm truncate">{expense.user.name}</p>
                     <p className="text-xs text-muted tabular-nums">
-                      {formatDate(expense.expenseDate)} / NIK: {expense.user.nik || '-'}
+                      Tgl Bon: {formatDate(expense.expenseDate)} / NIK: {expense.user.nik || '-'}
+                    </p>
+                    <p className="text-[11px] text-faint tabular-nums">
+                      Diinput: {formatDateTimeWIB(expense.createdAt)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
@@ -177,7 +195,7 @@ export default async function ReportPage(props: {
           <table className="w-full text-left text-sm">
             <thead className="bg-subtle text-muted text-[11px] uppercase tracking-wider border-b border-line">
               <tr>
-                <th className="px-5 py-3.5 font-semibold whitespace-nowrap">Tanggal</th>
+                <th className="px-5 py-3.5 font-semibold whitespace-nowrap">Tgl Bon &amp; Input</th>
                 <th className="px-5 py-3.5 font-semibold">Teknisi</th>
                 <th className="px-5 py-3.5 font-semibold">Deskripsi Pekerjaan</th>
                 <th className="px-5 py-3.5 font-semibold">Kendaraan</th>
@@ -188,8 +206,11 @@ export default async function ReportPage(props: {
               {expenses.length > 0 ? (
                 expenses.map((expense) => (
                   <tr key={expense.id} className="hover:bg-subtle transition-colors">
-                    <td className="px-5 py-4 font-semibold text-ink whitespace-nowrap align-top tabular-nums">
-                      {formatDate(expense.expenseDate)}
+                    <td className="px-5 py-4 whitespace-nowrap align-top tabular-nums">
+                      <p className="font-semibold text-ink">{formatDate(expense.expenseDate)}</p>
+                      <p className="text-[11px] text-muted mt-0.5">
+                        Input: {formatDateTimeWIB(expense.createdAt)}
+                      </p>
                     </td>
 
                     <td className="px-5 py-4 align-top">

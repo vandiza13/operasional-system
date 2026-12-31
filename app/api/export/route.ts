@@ -91,9 +91,10 @@ export async function GET(req: NextRequest) {
           select: { fileUrl: true },
         },
       },
-      orderBy: {
-        expenseDate: 'asc',
-      },
+      orderBy: [
+        { expenseDate: 'asc' },
+        { createdAt: 'asc' },
+      ],
       take: MAX_EXPORT_ROWS,
     });
 
@@ -103,7 +104,8 @@ export async function GET(req: NextRequest) {
 
     sheet.columns = [
       { header: 'No', key: 'no', width: 5 },
-      { header: 'Tanggal', key: 'date', width: 18 },
+      { header: 'Tanggal Bon', key: 'date', width: 14 },
+      { header: 'Waktu Input', key: 'createdAt', width: 22 },
       { header: 'Nama Teknisi', key: 'technician', width: 25 },
       { header: 'NIK', key: 'nik', width: 15 },
       { header: 'Posisi/Jabatan', key: 'position', width: 20 },
@@ -126,21 +128,36 @@ export async function GET(req: NextRequest) {
       fgColor: { argb: 'FF141413' },
     };
 
+    const formatDateOnlyWIB = (d: Date) => {
+      const day = d.toLocaleString('en-GB', { day: '2-digit', timeZone: 'Asia/Jakarta' });
+      const month = d.toLocaleString('en-GB', { month: '2-digit', timeZone: 'Asia/Jakarta' });
+      const yearStr = d.toLocaleString('en-GB', { year: 'numeric', timeZone: 'Asia/Jakarta' });
+      return `${day}/${month}/${yearStr}`;
+    };
+
+    const formatDateTimeWIB = (d: Date) => {
+      const dateStr = formatDateOnlyWIB(d);
+      const timeStr = d.toLocaleString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'Asia/Jakarta',
+      });
+      return `${dateStr} ${timeStr} WIB`;
+    };
+
     // 5. ISI DATA BARIS PER BARIS (DENGAN SANITASI EXCEL FORMULA INJECTION)
     expenses.forEach((item, index) => {
-      const dateObj = new Date(item.expenseDate);
-      const day = dateObj.toLocaleString('en-GB', { day: '2-digit', timeZone: 'Asia/Jakarta' });
-      const month = dateObj.toLocaleString('en-GB', { month: '2-digit', timeZone: 'Asia/Jakarta' });
-      const yearStr = dateObj.toLocaleString('en-GB', { year: 'numeric', timeZone: 'Asia/Jakarta' });
-      const time = dateObj.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
-      const formattedDate = `${day}/${month}/${yearStr} ${time} WIB`;
+      const formattedExpenseDate = formatDateOnlyWIB(new Date(item.expenseDate));
+      const formattedCreatedAt = formatDateTimeWIB(new Date(item.createdAt));
 
       const rawReceiptUrl = item.attachments.length > 0 ? item.attachments[0].fileUrl : '';
       const safeReceiptUrl = isValidBlobUrl(rawReceiptUrl) ? rawReceiptUrl : '-';
 
       const row = sheet.addRow({
         no: index + 1,
-        date: formattedDate,
+        date: formattedExpenseDate,
+        createdAt: formattedCreatedAt,
         technician: sanitizeExcelCell(item.user?.name || 'Unknown'),
         nik: sanitizeExcelCell(item.user?.nik || '-'),
         position: sanitizeExcelCell(item.user?.position || '-'),

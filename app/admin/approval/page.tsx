@@ -235,13 +235,13 @@ export default async function ApprovalPage({
         </div>
       )}
 
-      {/* FILTER BULAN NOTA DINAMIS (MUNCUL OTOMATIS BERDASARKAN DATA PENDING) */}
+      {/* FILTER BULAN BON DINAMIS (MUNCUL OTOMATIS BERDASARKAN DATA PENDING) */}
       {monthBuckets.length > 0 && (
         <div className="bg-surface border border-line rounded-xl p-3.5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-body">
               <Calendar className="w-4 h-4 text-muted shrink-0" />
-              <span>Filter Bulan Nota</span>
+              <span>Filter Bulan Bon</span>
               {hasMultipleMonths && (
                 <span className="bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/70 text-[10px] font-semibold px-2 py-0.5 rounded-md tabular-nums">
                   {monthBuckets.length} Bulan Berbeda
