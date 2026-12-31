@@ -72,11 +72,19 @@ export async function approveReimbursement(formData: FormData) {
     const outcome = await prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findUnique({
         where: { id },
-        select: { id: true, status: true, expenseDate: true, branchId: true },
+        select: {
+          id: true,
+          status: true,
+          amount: true,
+          userId: true,
+          expenseDate: true,
+          branchId: true,
+          user: { select: { name: true } },
+        },
       });
 
       if (!expense || expense.status !== ExpenseStatus.PENDING) {
-        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+        return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
       // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
@@ -88,7 +96,7 @@ export async function approveReimbursement(formData: FormData) {
       );
       if (olderMonthLabel) {
         return {
-          ok: false,
+          ok: false as const,
           message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
         };
       }
@@ -105,15 +113,38 @@ export async function approveReimbursement(formData: FormData) {
       });
 
       if (updated.count !== 1) {
-        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+        return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      return { ok: true, message: 'Laporan berhasil disetujui.' };
+      const originalAmount = Number(expense.amount);
+      const finalAmount = validatedAmount !== undefined ? validatedAmount : originalAmount;
+
+      return {
+        ok: true as const,
+        message: 'Laporan berhasil disetujui.',
+        audit: {
+          technicianId: expense.userId,
+          technicianName: expense.user?.name ?? null,
+          originalAmount,
+          finalAmount,
+          amountCorrected: validatedAmount !== undefined && validatedAmount !== originalAmount,
+          branchId: expense.branchId,
+        },
+      };
     });
 
     if (!outcome.ok) {
       return { success: false, message: outcome.message };
     }
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'EXPENSE_APPROVED',
+      targetType: 'Expense',
+      targetId: id,
+      details: outcome.audit,
+    });
 
     revalidatePath('/admin');
     revalidatePath('/admin/approval');
@@ -122,6 +153,156 @@ export async function approveReimbursement(formData: FormData) {
   } catch (error) {
     console.error('Failed to approve:', error);
     return { success: false, message: 'Gagal menyetujui laporan.' };
+  }
+}
+
+export async function batchApproveReimbursements(expenseIds: string[]) {
+  if (!Array.isArray(expenseIds) || expenseIds.length === 0) {
+    return { success: false, message: 'Pilih minimal 1 laporan untuk disetujui.' };
+  }
+
+  const cleanIds = Array.from(
+    new Set(
+      expenseIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0)
+    )
+  );
+
+  if (cleanIds.length === 0) {
+    return { success: false, message: 'ID laporan yang dipilih tidak valid.' };
+  }
+  if (cleanIds.length > 50) {
+    return { success: false, message: 'Maksimal 50 laporan dapat disetujui dalam satu batch.' };
+  }
+
+  try {
+    const session = await getVerifiedSession();
+    if (!session || (session.userRole !== 'ADMIN' && session.userRole !== 'SUPER_ADMIN')) {
+      return { success: false, message: 'Unauthorized access.' };
+    }
+
+    const branchConfig = await getSystemBranchConfig();
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      const pendingExpenses = await tx.expense.findMany({
+        where: {
+          id: { in: cleanIds },
+          status: ExpenseStatus.PENDING,
+        },
+        select: {
+          id: true,
+          amount: true,
+          expenseDate: true,
+          branchId: true,
+          userId: true,
+        },
+      });
+
+      if (pendingExpenses.length === 0) {
+        return { ok: false as const, message: 'Tidak ada laporan pending yang valid untuk disetujui.' };
+      }
+
+      if (pendingExpenses.length !== cleanIds.length) {
+        return {
+          ok: false as const,
+          message: 'Sebagian laporan sudah diproses sebelumnya. Silakan muat ulang halaman lalu coba lagi.',
+        };
+      }
+
+      // Validasi kunci tutup buku berurutan untuk setiap scope (per branch jika Multi-Branch aktif, atau global)
+      const newestPerScope = new Map<string, { branchId: string | null; newestDate: Date }>();
+      for (const exp of pendingExpenses) {
+        const scopeKey = branchConfig.multiBranchEnabled
+          ? (exp.branchId ?? '__LEGACY__')
+          : '__GLOBAL__';
+        const existing = newestPerScope.get(scopeKey);
+        if (!existing || exp.expenseDate > existing.newestDate) {
+          newestPerScope.set(scopeKey, {
+            branchId: exp.branchId ?? null,
+            newestDate: exp.expenseDate,
+          });
+        }
+      }
+
+      for (const scope of newestPerScope.values()) {
+        const olderMonthLabel = await findOlderPendingMonthLabel(
+          tx,
+          scope.newestDate,
+          scope.branchId,
+          branchConfig.multiBranchEnabled
+        );
+        if (olderMonthLabel) {
+          return {
+            ok: false as const,
+            message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+          };
+        }
+      }
+
+      const validIds = pendingExpenses.map((e) => e.id);
+      const updated = await tx.expense.updateMany({
+        where: {
+          id: { in: validIds },
+          status: ExpenseStatus.PENDING,
+        },
+        data: {
+          status: ExpenseStatus.APPROVED,
+          approvedAt: new Date(),
+          approvedById: session.userId,
+        },
+      });
+
+      if (updated.count !== validIds.length) {
+        throw new Error('CONFLICT: Sebagian laporan berubah status saat diproses. Silakan muat ulang.');
+      }
+
+      const totalAmount = pendingExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
+      const branchIds = Array.from(new Set(pendingExpenses.map((e) => e.branchId ?? null)));
+
+      return {
+        ok: true as const,
+        count: validIds.length,
+        totalAmount,
+        validIds,
+        branchIds,
+      };
+    });
+
+    if (!outcome.ok) {
+      return { success: false, message: outcome.message };
+    }
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'EXPENSE_BATCH_APPROVED',
+      targetType: 'Expense',
+      targetId: null,
+      details: {
+        count: outcome.count,
+        totalAmount: outcome.totalAmount,
+        expenseIds: outcome.validIds,
+        branchIds: outcome.branchIds,
+      },
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/approval');
+    revalidatePath('/admin/queue');
+    return {
+      success: true,
+      count: outcome.count,
+      totalAmount: outcome.totalAmount,
+      message: `${outcome.count} laporan (Rp ${outcome.totalAmount.toLocaleString('id-ID')}) berhasil disetujui sekaligus.`,
+    };
+  } catch (error) {
+    console.error('Failed to batch approve:', error);
+    if (error instanceof Error && error.message.startsWith('CONFLICT:')) {
+      return { success: false, message: error.message.replace(/^CONFLICT:\s*/, '') };
+    }
+    return { success: false, message: 'Gagal menyetujui laporan secara massal.' };
   }
 }
 
@@ -144,11 +325,20 @@ export async function rejectReimbursement(formData: FormData) {
     const outcome = await prisma.$transaction(async (tx) => {
       const expense = await tx.expense.findUnique({
         where: { id },
-        select: { id: true, status: true, description: true, expenseDate: true, branchId: true },
+        select: {
+          id: true,
+          status: true,
+          amount: true,
+          userId: true,
+          description: true,
+          expenseDate: true,
+          branchId: true,
+          user: { select: { name: true } },
+        },
       });
 
       if (!expense || expense.status !== ExpenseStatus.PENDING) {
-        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+        return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
       // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
@@ -160,7 +350,7 @@ export async function rejectReimbursement(formData: FormData) {
       );
       if (olderMonthLabel) {
         return {
-          ok: false,
+          ok: false as const,
           message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
         };
       }
@@ -179,15 +369,34 @@ export async function rejectReimbursement(formData: FormData) {
       });
 
       if (updated.count !== 1) {
-        return { ok: false, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
+        return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      return { ok: true, message: 'Laporan berhasil ditolak.' };
+      return {
+        ok: true as const,
+        message: 'Laporan berhasil ditolak.',
+        audit: {
+          technicianId: expense.userId,
+          technicianName: expense.user?.name ?? null,
+          amount: Number(expense.amount),
+          reason: reason || null,
+          branchId: expense.branchId,
+        },
+      };
     });
 
     if (!outcome.ok) {
       return { success: false, message: outcome.message };
     }
+
+    await logSecurityEvent({
+      actorId: session.userId,
+      actorRole: session.userRole,
+      action: 'EXPENSE_REJECTED',
+      targetType: 'Expense',
+      targetId: id,
+      details: outcome.audit,
+    });
 
     revalidatePath('/admin');
     revalidatePath('/admin/approval');

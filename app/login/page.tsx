@@ -267,7 +267,7 @@ export default function LoginPage() {
       {/* RIGHT PANEL: FOCUSED AUTH WORKSPACE (OPSI A NATIVE BOTTOM SHEET ON MOBILE, CLEAN FULL-HEIGHT ON DESKTOP) */}
       <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between bg-canvas lg:bg-surface p-0 lg:px-10 lg:py-7 min-h-dvh lg:min-h-0 lg:h-full lg:overflow-hidden">
         {/* TOP BAR */}
-        <div className="pt-safe px-5 pt-4 pb-1 lg:p-0 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 pt-safe-lg pb-1 lg:p-0 flex items-center justify-between gap-3 shrink-0">
           {/* Mobile Pill Badge */}
           <span className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line text-xs font-semibold text-body">
             <Lock className="w-3 h-3 text-muted" /> Portal Internal

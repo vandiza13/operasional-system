@@ -8,6 +8,7 @@ const SUPER_ADMIN_ONLY_PATHS = [
   '/admin/branches',
   '/admin/ledger',
   '/admin/manage',
+  '/admin/audit',
   '/admin/reset',
   '/reset',
 ];

@@ -27,6 +27,8 @@ import {
   Loader2,
   LayoutGrid,
   X,
+  ScrollText,
+  BarChart3,
 } from 'lucide-react';
 
 export default function AdminClientLayout({
@@ -86,6 +88,7 @@ export default function AdminClientLayout({
     { name: 'Antrean Cair', shortName: 'Antrean', path: '/admin/queue', icon: <Landmark className="w-4 h-4" />, mobileIcon: <Landmark className="w-5 h-5" /> },
     { name: 'Staf Lapangan', shortName: 'Teknisi', path: '/admin/technicians', icon: <Wrench className="w-4 h-4" />, mobileIcon: <Wrench className="w-5 h-5" /> },
     { name: 'Laporan', shortName: 'Laporan', path: '/admin/report', icon: <FileText className="w-4 h-4" />, mobileIcon: <FileText className="w-5 h-5" /> },
+    { name: 'Analitik', shortName: 'Analitik', path: '/admin/analytics', icon: <BarChart3 className="w-4 h-4" />, mobileIcon: <BarChart3 className="w-5 h-5" /> },
   ];
 
   // Menu Khusus (Hanya untuk SUPER_ADMIN)
@@ -95,23 +98,27 @@ export default function AdminClientLayout({
     { name: 'Kategori Biaya', shortName: 'Kategori', path: '/admin/categories', icon: <Folder className="w-4 h-4" />, mobileIcon: <Folder className="w-5 h-5" /> },
     { name: 'Manajemen Saldo', shortName: 'Saldo', path: '/admin/ledger', icon: <Wallet className="w-4 h-4" />, mobileIcon: <Wallet className="w-5 h-5" /> },
     { name: 'Kelola Bon', shortName: 'Kelola', path: '/admin/manage', icon: <Receipt className="w-4 h-4" />, mobileIcon: <Receipt className="w-5 h-5" /> },
+    { name: 'Log Audit', shortName: 'Audit', path: '/admin/audit', icon: <ScrollText className="w-4 h-4" />, mobileIcon: <ScrollText className="w-5 h-5" /> },
   ];
 
   const allMenuItems = userRole === 'SUPER_ADMIN'
     ? [...baseMenuItems, ...superAdminMenuItems]
     : baseMenuItems;
 
-  // 4 tab harian utama untuk SUPER_ADMIN (slot ke-5 adalah Native Bottom Sheet "Menu")
-  const superPrimaryMobileTabs = [
+  // 4 tab harian utama di mobile (slot ke-5 adalah Native Bottom Sheet "Menu" untuk semua role Admin)
+  const primaryMobileTabs = [
     baseMenuItems[0], // Dashboard
     baseMenuItems[1], // Approval
     baseMenuItems[2], // Antrean
     baseMenuItems[4], // Laporan
   ];
 
-  const isSuperSecondaryActive =
-    userRole === 'SUPER_ADMIN' &&
-    !superPrimaryMobileTabs.some((t) => t.path === activeNavPath);
+  const secondaryOperationalItems = [
+    baseMenuItems[3], // Staf Lapangan
+    baseMenuItems[5], // Analitik
+  ];
+
+  const isSecondaryMenuActive = !primaryMobileTabs.some((t) => t.path === activeNavPath);
 
   const currentPageTitle =
     allMenuItems.find((item) => item.path === activeNavPath)?.name ||
@@ -249,7 +256,7 @@ export default function AdminClientLayout({
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* HEADER — DESKTOP & NATIVE MOBILE APP BAR */}
-        <header className="pt-safe bg-surface border-b border-line sticky top-0 z-30 px-4 sm:px-6 py-3 flex justify-between items-center">
+        <header className="bg-surface border-b border-line sticky top-0 z-30 px-4 sm:px-6 pt-safe pb-3 flex justify-between items-center">
           {/* Kiri: Native Mobile App Bar (Emblem + Judul Halaman Aktif) */}
           <div className="flex items-center gap-2.5 md:hidden min-w-0">
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
@@ -272,10 +279,10 @@ export default function AdminClientLayout({
             <p className="text-xs font-medium text-muted">Portal Administrasi Operasional</p>
           </div>
 
-          {/* Kanan: Theme Toggle & User Dropdown */}
+          {/* Kanan: Theme Toggle & User Dropdown (Desktop only; di mobile Profil & Keluar ada di drawer Menu bawah) */}
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <div className="relative" ref={dropdownRef}>
+            <div className="relative hidden md:block" ref={dropdownRef}>
               <button
                 type="button"
                 onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -344,7 +351,7 @@ export default function AdminClientLayout({
           className="md:hidden fixed bottom-0 inset-x-0 bg-surface border-t border-line z-30 px-2 pt-1.5 pb-safe shadow-[0_-6px_22px_rgba(20,20,19,0.06)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
         >
           <div className="grid grid-cols-5 gap-1 max-w-lg mx-auto">
-            {(userRole === 'SUPER_ADMIN' ? superPrimaryMobileTabs : baseMenuItems).map((item) => {
+            {primaryMobileTabs.map((item) => {
               const isActive = activeNavPath === item.path && !mobileMenuOpen;
               const isLoadingItem = pendingPath === item.path && pathname !== item.path;
 
@@ -380,41 +387,45 @@ export default function AdminClientLayout({
               );
             })}
 
-            {/* Slot ke-5 untuk SUPER_ADMIN: Tombol "Menu" membuka Opsi A Native Bottom Sheet Drawer */}
-            {userRole === 'SUPER_ADMIN' && (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
-                aria-expanded={mobileMenuOpen}
-                aria-label="Buka menu Super Admin"
-                className={`relative btn-tactile flex flex-col items-center justify-center py-2 px-1 rounded-xl transition-colors ${
-                  mobileMenuOpen || isSuperSecondaryActive
+            {/* Slot ke-5: Tombol "Menu" membuka Opsi A Native Bottom Sheet Drawer */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-label="Buka menu lainnya"
+              className={`relative btn-tactile flex flex-col items-center justify-center py-2 px-1 rounded-xl transition-colors ${
+                mobileMenuOpen || isSecondaryMenuActive
+                  ? userRole === 'SUPER_ADMIN'
                     ? 'text-rose-800 dark:text-rose-300'
-                    : 'text-muted'
-                }`}
-              >
-                {(mobileMenuOpen || isSuperSecondaryActive) && (
-                  <m.span
-                    layoutId="admin-mobile-nav-pill"
-                    transition={LUXURY_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70"
-                  />
-                )}
-                <span className="relative z-10 flex items-center justify-center mb-1">
-                  <LayoutGrid className="w-5 h-5" />
-                </span>
-                <span className={`relative z-10 text-[10px] leading-none ${mobileMenuOpen || isSuperSecondaryActive ? 'font-bold' : 'font-medium'}`}>
-                  Menu
-                </span>
-              </button>
-            )}
+                    : 'text-ink'
+                  : 'text-muted'
+              }`}
+            >
+              {(mobileMenuOpen || isSecondaryMenuActive) && (
+                <m.span
+                  layoutId="admin-mobile-nav-pill"
+                  transition={LUXURY_SPRING}
+                  aria-hidden="true"
+                  className={`absolute inset-0 rounded-xl border ${
+                    userRole === 'SUPER_ADMIN'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70'
+                      : 'bg-muted-surface border-line'
+                  }`}
+                />
+              )}
+              <span className="relative z-10 flex items-center justify-center mb-1">
+                <LayoutGrid className="w-5 h-5" />
+              </span>
+              <span className={`relative z-10 text-[10px] leading-none ${mobileMenuOpen || isSecondaryMenuActive ? 'font-bold' : 'font-medium'}`}>
+                Menu
+              </span>
+            </button>
           </div>
         </nav>
 
-        {/* OPSI A NATIVE BOTTOM SHEET MENU DRAWER (SUPER_ADMIN MOBILE) */}
+        {/* OPSI A NATIVE BOTTOM SHEET MENU DRAWER (ADMIN & SUPER_ADMIN MOBILE) */}
         <AnimatePresence>
-          {userRole === 'SUPER_ADMIN' && mobileMenuOpen && (
+          {mobileMenuOpen && (
             <m.div
               key="admin-mobile-menu-backdrop"
               initial={{ opacity: 0 }}
@@ -438,12 +449,16 @@ export default function AdminClientLayout({
 
                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-rose-700 text-white flex items-center justify-center">
-                      <Crown className="w-4 h-4" />
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                      userRole === 'SUPER_ADMIN' ? 'bg-rose-700 text-white' : 'bg-ink text-canvas'
+                    }`}>
+                      {userRole === 'SUPER_ADMIN' ? <Crown className="w-4 h-4" /> : <MonitorDot className="w-4 h-4" />}
                     </div>
                     <div>
                       <h2 className="text-sm font-bold text-ink leading-none">Menu Lainnya</h2>
-                      <p className="text-[11px] text-muted mt-0.5">Kontrol Operasional &amp; Super Admin</p>
+                      <p className="text-[11px] text-muted mt-0.5">
+                        {userRole === 'SUPER_ADMIN' ? 'Kontrol Operasional & Super Admin' : 'Operasional & Pengaturan Akun'}
+                      </p>
                     </div>
                   </div>
                   <button
@@ -456,40 +471,14 @@ export default function AdminClientLayout({
                   </button>
                 </div>
 
-                {/* Staf Lapangan + Semua Menu Super Admin dalam Grid Tile 2 Kolom Native */}
+                {/* Operasional (Staf Lapangan + Analitik) & Super Admin dalam Grid Tile 2 Kolom Native */}
                 <div className="space-y-4">
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
                       Operasional
                     </p>
-                    <Link
-                      href={baseMenuItems[3].path}
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        if (baseMenuItems[3].path !== pathname) setPendingPath(baseMenuItems[3].path);
-                      }}
-                      className={`btn-tactile flex items-center gap-3 p-3.5 rounded-2xl border transition-colors ${
-                        activeNavPath === baseMenuItems[3].path
-                          ? 'bg-muted-surface border-line-strong text-ink font-semibold'
-                          : 'bg-subtle border-line text-body font-medium hover:bg-muted-surface hover:text-ink'
-                      }`}
-                    >
-                      <span className="w-9 h-9 rounded-xl bg-surface border border-line flex items-center justify-center text-ink shrink-0">
-                        {baseMenuItems[3].icon}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-ink leading-tight">{baseMenuItems[3].name}</p>
-                        <p className="text-[11px] text-muted mt-0.5">Daftar &amp; reset akses teknisi</p>
-                      </div>
-                    </Link>
-                  </div>
-
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400 mb-2">
-                      Super Admin
-                    </p>
                     <div className="grid grid-cols-2 gap-2.5">
-                      {superAdminMenuItems.map((item) => {
+                      {secondaryOperationalItems.map((item) => {
                         const isActive = activeNavPath === item.path;
                         const isLoadingItem = pendingPath === item.path && pathname !== item.path;
                         return (
@@ -502,15 +491,11 @@ export default function AdminClientLayout({
                             }}
                             className={`btn-tactile flex items-center gap-2.5 p-3 rounded-2xl border transition-colors ${
                               isActive
-                                ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300 font-semibold'
+                                ? 'bg-muted-surface border-line-strong text-ink font-semibold'
                                 : 'bg-subtle border-line text-body font-medium hover:bg-muted-surface hover:text-ink'
                             } ${isLoadingItem ? 'btn-loading-sheen' : ''}`}
                           >
-                            <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                              isActive
-                                ? 'bg-surface border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-400'
-                                : 'bg-surface border-line text-ink'
-                            }`}>
+                            <span className="w-9 h-9 rounded-xl bg-surface border border-line flex items-center justify-center text-ink shrink-0">
                               {isLoadingItem ? <Loader2 className="w-4 h-4 animate-spin" /> : item.icon}
                             </span>
                             <span className="text-xs font-semibold leading-tight truncate">{item.name}</span>
@@ -519,6 +504,44 @@ export default function AdminClientLayout({
                       })}
                     </div>
                   </div>
+
+                  {userRole === 'SUPER_ADMIN' && (
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400 mb-2">
+                        Super Admin
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {superAdminMenuItems.map((item) => {
+                          const isActive = activeNavPath === item.path;
+                          const isLoadingItem = pendingPath === item.path && pathname !== item.path;
+                          return (
+                            <Link
+                              key={item.path}
+                              href={item.path}
+                              onClick={() => {
+                                setMobileMenuOpen(false);
+                                if (item.path !== pathname) setPendingPath(item.path);
+                              }}
+                              className={`btn-tactile flex items-center gap-2.5 p-3 rounded-2xl border transition-colors ${
+                                isActive
+                                  ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300 font-semibold'
+                                  : 'bg-subtle border-line text-body font-medium hover:bg-muted-surface hover:text-ink'
+                              } ${isLoadingItem ? 'btn-loading-sheen' : ''}`}
+                            >
+                              <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                                isActive
+                                  ? 'bg-surface border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-400'
+                                  : 'bg-surface border-line text-ink'
+                              }`}>
+                                {isLoadingItem ? <Loader2 className="w-4 h-4 animate-spin" /> : item.icon}
+                              </span>
+                              <span className="text-xs font-semibold leading-tight truncate">{item.name}</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="pt-3 border-t border-line grid grid-cols-2 gap-2.5">
                     <Link

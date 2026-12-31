@@ -1,7 +1,7 @@
 export default function SubmitLoading() {
   return (
     <div className="min-h-dvh bg-canvas flex flex-col font-sans pb-24 sm:pb-10" aria-label="Memuat portal teknisi">
-      <header className="pt-safe bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 py-3 flex justify-between items-center">
+      <header className="bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 pt-safe pb-3 flex justify-between items-center">
         <div className="flex items-center gap-2.5">
           <div className="luxury-skeleton w-9 h-9 rounded-xl" />
           <div className="space-y-1.5">

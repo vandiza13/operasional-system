@@ -8,7 +8,11 @@ import SubmitClient from './SubmitClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SubmitPage() {
+export default async function SubmitPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const session = await getVerifiedSession();
   if (!session || !session.userId) {
     redirect('/login');
@@ -16,6 +20,11 @@ export default async function SubmitPage() {
   if (session.userRole === 'ADMIN' || session.userRole === 'SUPER_ADMIN') {
     redirect('/admin');
   }
+
+  const resolvedParams = await searchParams;
+  const rawTab = resolvedParams?.tab?.toLowerCase();
+  const initialTab: 'form' | 'stats' | 'history' | 'account' =
+    rawTab === 'stats' || rawTab === 'history' || rawTab === 'account' ? rawTab : 'form';
 
   const initialMonth = getCurrentMonthWIB();
   const initialTodayDate = getTodayDateWIB();
@@ -65,6 +74,7 @@ export default async function SubmitPage() {
       initialActivities={activities ?? []}
       initialMonth={initialMonth}
       initialTodayDate={initialTodayDate}
+      initialTab={initialTab}
     />
   );
 }

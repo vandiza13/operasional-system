@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, m } from 'motion/react';
 import toast from 'react-hot-toast';
@@ -26,8 +26,11 @@ import {
   ArrowRight,
   Building2,
   Loader2,
+  Copy,
+  CheckCheck,
 } from 'lucide-react';
 import ImageLightbox, { type LightboxImageItem } from './ImageLightbox';
+import ConfirmModal from './ConfirmModal';
 import {
   formatMonthLabelID,
   formatThousandsID,
@@ -40,6 +43,15 @@ export interface ApprovalMonthBucket {
   monthKey: string;
   count: number;
   totalAmount: number;
+}
+
+export interface DuplicateMatch {
+  id: string;
+  status: string;
+  createdAt: string;
+  categoryName: string | null;
+  branchName: string | null;
+  description: string | null;
 }
 
 interface Attachment {
@@ -74,7 +86,26 @@ interface Expense {
   attachments: Attachment[];
   attachmentsCount?: number;
   isLocked?: boolean;
+  duplicateMatches?: DuplicateMatch[];
 }
+
+const DUPLICATE_STATUS_META: Record<string, { label: string; className: string }> = {
+  PENDING: {
+    label: 'Menunggu',
+    className:
+      'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700/80',
+  },
+  APPROVED: {
+    label: 'Disetujui',
+    className:
+      'bg-blue-100 dark:bg-blue-950/70 text-blue-900 dark:text-blue-200 border-blue-300 dark:border-blue-800/80',
+  },
+  PAID: {
+    label: 'Sudah Cair',
+    className:
+      'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-800/80',
+  },
+};
 
 const QUICK_REJECT_REASONS = [
   'Foto struk buram / tidak terbaca',
@@ -93,6 +124,7 @@ export default function ApprovalTable({
   totalPendingAll = 0,
   branchParam = null,
   approveAction,
+  batchApproveAction,
   rejectAction,
 }: {
   expenses: Expense[];
@@ -103,6 +135,9 @@ export default function ApprovalTable({
   totalPendingAll?: number;
   branchParam?: string | null;
   approveAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
+  batchApproveAction?: (
+    expenseIds: string[]
+  ) => Promise<{ success: boolean; message?: string; count?: number; totalAmount?: number } | void>;
   rejectAction: (formData: FormData) => Promise<{ success: boolean; message?: string } | void>;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -111,9 +146,27 @@ export default function ApprovalTable({
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
 
   // State Lightbox Galeri Terpadu (Next/Prev + Rotate + Zoom + Download)
   const [lightboxState, setLightboxState] = useState<{ images: LightboxImageItem[]; index: number } | null>(null);
+
+  // Bersihkan pilihan yang sudah tidak ada di daftar atau terkunci saat data diperbarui
+  useEffect(() => {
+    const validUnlockedIds = new Set(
+      expenses
+        .filter((item) => {
+          const itemMonthKey = getCurrentMonthWIB(new Date(item.expenseDate));
+          return !(item.isLocked || (activeUnlockedMonth && itemMonthKey > activeUnlockedMonth));
+        })
+        .map((item) => item.id)
+    );
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => validUnlockedIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [expenses, activeUnlockedMonth]);
 
   const startEdit = (expense: Expense) => {
     setRejectingId(null);
@@ -308,6 +361,77 @@ export default function ApprovalTable({
     });
   }, [expenses, searchQuery]);
 
+  const selectableVisibleExpenses = useMemo(
+    () =>
+      filteredExpenses.filter((item) => {
+        const itemMonthKey = getCurrentMonthWIB(new Date(item.expenseDate));
+        return !(item.isLocked || (activeUnlockedMonth && itemMonthKey > activeUnlockedMonth));
+      }),
+    [filteredExpenses, activeUnlockedMonth]
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedExpenses = useMemo(
+    () => expenses.filter((item) => selectedSet.has(item.id)),
+    [expenses, selectedSet]
+  );
+  const selectedTotalAmount = useMemo(
+    () => selectedExpenses.reduce((sum, item) => sum + item.amount, 0),
+    [selectedExpenses]
+  );
+  const selectedDuplicateCount = useMemo(
+    () => selectedExpenses.filter((item) => (item.duplicateMatches?.length ?? 0) > 0).length,
+    [selectedExpenses]
+  );
+  const visibleDuplicateCount = useMemo(
+    () => filteredExpenses.filter((item) => (item.duplicateMatches?.length ?? 0) > 0).length,
+    [filteredExpenses]
+  );
+
+  const allSelectableChecked =
+    selectableVisibleExpenses.length > 0 &&
+    selectableVisibleExpenses.every((item) => selectedSet.has(item.id));
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allSelectableChecked) {
+      const visibleIds = new Set(selectableVisibleExpenses.map((e) => e.id));
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      const merged = new Set(selectedIds);
+      for (const item of selectableVisibleExpenses) {
+        merged.add(item.id);
+      }
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const handleConfirmBatchApprove = async () => {
+    if (!batchApproveAction || selectedIds.length === 0) return;
+    setLoading('batch-approve');
+    try {
+      const result = await batchApproveAction(selectedIds);
+      if (result && !result.success) {
+        toast.error(result.message || 'Gagal menyetujui laporan secara massal');
+      } else {
+        toast.success(
+          result?.message || `${selectedIds.length} laporan berhasil disetujui sekaligus`
+        );
+        setSelectedIds([]);
+        setBatchModalOpen(false);
+      }
+    } catch {
+      toast.error('Gagal menyetujui laporan secara massal');
+    } finally {
+      setLoading(null);
+    }
+  };
+
   const activeCurrentMonth = currentMonthWIB || getCurrentMonthWIB();
   const bucketLookup = useMemo(
     () => new Map(monthBuckets.map((b) => [b.monthKey, b])),
@@ -395,6 +519,54 @@ export default function ApprovalTable({
         </p>
       )}
 
+      {/* TOOLBAR MULTI-SELECT & RINGKASAN DETEKSI DUPLIKAT */}
+      {batchApproveAction && selectableVisibleExpenses.length > 0 && (
+        <div className="bg-surface border border-line rounded-xl px-4 py-2.5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleSelectAllVisible}
+              disabled={loading !== null}
+              className="btn-tactile inline-flex items-center gap-2.5 text-xs font-semibold text-ink hover:text-ink/80 transition-colors disabled:opacity-50"
+            >
+              <span
+                className={`w-4.5 h-4.5 rounded-[5px] border flex items-center justify-center transition-colors ${
+                  allSelectableChecked
+                    ? 'bg-[#141413] border-[#141413] text-white dark:bg-[#F3F3EE] dark:border-[#F3F3EE] dark:text-[#141413]'
+                    : 'bg-subtle border-line-strong text-transparent'
+                }`}
+              >
+                <Check className="w-3 h-3 stroke-[3]" />
+              </span>
+              <span>
+                Pilih Semua ({selectableVisibleExpenses.length} bon aktif)
+              </span>
+            </button>
+
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="text-xs font-semibold text-muted hover:text-ink transition-colors"
+              >
+                Bersihkan ({selectedIds.length})
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {visibleDuplicateCount > 0 && (
+              <span className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 text-[11px] font-semibold px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 tabular-nums">
+                <Copy className="w-3 h-3" /> {visibleDuplicateCount} Potensi Duplikat
+              </span>
+            )}
+            <span className="text-[11px] text-muted font-medium hidden sm:inline">
+              Centang bon valid untuk persetujuan sekaligus
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* GALERI LIGHTBOX TERPADU */}
       {lightboxState && (
         <ImageLightbox
@@ -478,13 +650,35 @@ export default function ApprovalTable({
             )}
 
             <div
-              className={`card-metric bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden ${
-                isLocked ? 'border-line border-dashed' : 'border-line'
+              className={`card-metric bg-surface rounded-xl border shadow-[0_1px_2px_rgba(20,20,19,0.04)] overflow-hidden transition-colors ${
+                isLocked
+                  ? 'border-line border-dashed'
+                  : selectedSet.has(item.id)
+                    ? 'border-ink ring-1 ring-ink/15'
+                    : (item.duplicateMatches?.length ?? 0) > 0
+                      ? 'border-amber-300 dark:border-amber-800/80'
+                      : 'border-line'
               }`}
             >
             {/* Header Card */}
             <div className="bg-subtle px-5 py-3.5 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
+                {batchApproveAction && !isLocked && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSelectItem(item.id)}
+                    disabled={loading !== null}
+                    aria-label={selectedSet.has(item.id) ? 'Batalkan pilihan bon' : 'Pilih bon untuk approve massal'}
+                    aria-pressed={selectedSet.has(item.id)}
+                    className={`btn-tactile w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 ${
+                      selectedSet.has(item.id)
+                        ? 'bg-[#141413] border-[#141413] text-white dark:bg-[#F3F3EE] dark:border-[#F3F3EE] dark:text-[#141413]'
+                        : 'bg-surface border-line-strong text-transparent hover:border-ink'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </button>
+                )}
                 <div className="w-9 h-9 bg-muted-surface rounded-lg flex items-center justify-center border border-line text-ink shrink-0">
                   {isLocked ? <Lock className="w-4 h-4 text-muted" /> : <User className="w-4 h-4" />}
                 </div>
@@ -523,6 +717,14 @@ export default function ApprovalTable({
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                {(item.duplicateMatches?.length ?? 0) > 0 && (
+                  <span
+                    title="Ditemukan bon lain dengan teknisi, tanggal bon, dan nominal yang sama persis"
+                    className="bg-amber-100 dark:bg-amber-950/75 text-amber-900 dark:text-amber-300 text-[11px] font-bold px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-700/80 inline-flex items-center gap-1 tabular-nums"
+                  >
+                    <AlertTriangle className="w-3 h-3" /> Potensi Duplikat ({item.duplicateMatches?.length})
+                  </span>
+                )}
                 {item.branch?.name && (
                   <span className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800/70 inline-flex items-center gap-1">
                     <Building2 className="w-3 h-3" /> {item.branch.name}
@@ -549,6 +751,53 @@ export default function ApprovalTable({
                 )}
               </div>
             </div>
+
+            {/* BANNER PERINGATAN DETEKSI POTENSI DUPLIKAT */}
+            {(item.duplicateMatches?.length ?? 0) > 0 && (
+              <div className="px-5 py-3 bg-amber-50/90 dark:bg-amber-950/35 border-b border-amber-200 dark:border-amber-800/70 flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-xs font-semibold text-amber-950 dark:text-amber-200 leading-relaxed">
+                    Terdeteksi <strong className="tabular-nums">{item.duplicateMatches?.length}</strong> bon lain dengan{' '}
+                    <strong>teknisi, tanggal bon, dan nominal ({formatCurrency(item.amount)})</strong> yang sama persis. Periksa bukti foto untuk memastikan bukan klaim ganda:
+                  </p>
+                </div>
+                <div className="pl-6 flex flex-col gap-1.5">
+                  {item.duplicateMatches?.map((dup) => {
+                    const statusBadge = DUPLICATE_STATUS_META[dup.status] ?? {
+                      label: dup.status,
+                      className: 'bg-muted-surface text-body border-line',
+                    };
+                    return (
+                      <div
+                        key={dup.id}
+                        className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-amber-900 dark:text-amber-200/90 bg-surface/80 dark:bg-surface/40 border border-amber-200/80 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5"
+                      >
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${statusBadge.className}`}
+                        >
+                          {statusBadge.label}
+                        </span>
+                        {dup.categoryName && (
+                          <span className="font-semibold text-ink">{dup.categoryName}</span>
+                        )}
+                        {dup.branchName && (
+                          <span className="text-muted">· {dup.branchName}</span>
+                        )}
+                        <span className="text-muted tabular-nums">
+                          · Diinput: {formatDateTimeWIB(dup.createdAt)}
+                        </span>
+                        {dup.description && (
+                          <span className="text-muted truncate max-w-[260px]">
+                            · &ldquo;{dup.description}&rdquo;
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Content */}
             <div className="p-5 grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -883,6 +1132,117 @@ export default function ApprovalTable({
         );
       })}
       </AnimatePresence>
+
+      {/* FLOATING BATCH APPROVE DOCK */}
+      <AnimatePresence>
+        {batchApproveAction && selectedIds.length > 0 && (
+          <m.div
+            key="batch-approve-dock"
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: LUXURY_EASE }}
+            className="fixed bottom-20 md:bottom-6 inset-x-4 z-40 pointer-events-none flex justify-center"
+          >
+            <div className="pointer-events-auto w-full max-w-xl bg-[#141413] text-white dark:bg-[#F3F3EE] dark:text-[#141413] rounded-2xl px-4 py-3 shadow-[0_14px_38px_rgba(20,20,19,0.28)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.55)] border border-white/10 dark:border-[#141413]/15 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold tabular-nums">
+                    {selectedIds.length} Bon Dipilih
+                  </span>
+                  {selectedDuplicateCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 dark:bg-amber-600/20 dark:text-amber-900 text-[10px] font-bold inline-flex items-center gap-1 tabular-nums">
+                      <AlertTriangle className="w-3 h-3" /> {selectedDuplicateCount} Duplikat
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-bold tabular-nums opacity-90 truncate mt-0.5">
+                  Total: {formatCurrency(selectedTotalAmount)}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(true)}
+                  disabled={loading !== null}
+                  className="btn-tactile bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <CheckCheck className="w-4 h-4" /> Setujui Sekaligus
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  disabled={loading !== null}
+                  aria-label="Batalkan semua pilihan"
+                  className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 dark:bg-[#141413]/10 dark:hover:bg-[#141413]/20 flex items-center justify-center transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </m.div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL KONFIRMASI BATCH APPROVE */}
+      <ConfirmModal
+        open={batchModalOpen}
+        title={`Setujui ${selectedExpenses.length} Bon Sekaligus?`}
+        subtitle="Persetujuan massal untuk periode aktif"
+        variant={selectedDuplicateCount > 0 ? 'amber' : 'emerald'}
+        confirmText={`Setujui ${selectedExpenses.length} Bon`}
+        cancelText="Periksa Lagi"
+        loading={loading === 'batch-approve'}
+        onConfirm={handleConfirmBatchApprove}
+        onClose={() => setBatchModalOpen(false)}
+      >
+        <div className="space-y-3">
+          <div className="bg-subtle border border-line rounded-xl p-3.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted">Total Nominal Disetujui</span>
+            <span className="text-base font-bold text-ink tabular-nums">
+              {formatCurrency(selectedTotalAmount)}
+            </span>
+          </div>
+
+          {selectedDuplicateCount > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/80 rounded-xl p-3 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5 leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                Perhatian: Terdapat <strong className="tabular-nums">{selectedDuplicateCount} bon</strong>{' '}
+                dengan indikasi <strong>potensi duplikat</strong> dalam pilihan Anda. Pastikan bukti fotonya sudah dicek agar tidak terjadi klaim ganda.
+              </span>
+            </div>
+          )}
+
+          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+            {selectedExpenses.slice(0, 8).map((exp) => (
+              <div
+                key={exp.id}
+                className="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-subtle/70 border border-line"
+              >
+                <div className="min-w-0 flex items-center gap-1.5">
+                  {(exp.duplicateMatches?.length ?? 0) > 0 && (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  )}
+                  <span className="font-semibold text-ink truncate">
+                    {exp.user?.name || 'Anonim'}
+                  </span>
+                  <span className="text-muted shrink-0">· {formatDate(exp.expenseDate)}</span>
+                </div>
+                <span className="font-bold text-ink tabular-nums shrink-0">
+                  {formatCurrency(exp.amount)}
+                </span>
+              </div>
+            ))}
+            {selectedExpenses.length > 8 && (
+              <p className="text-[11px] text-muted text-center pt-1 font-medium">
+                + {selectedExpenses.length - 8} bon lainnya
+              </p>
+            )}
+          </div>
+        </div>
+      </ConfirmModal>
     </div>
   );
 }

@@ -1,18 +1,26 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, User, Lock, ShieldCheck, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, User, Lock, ShieldCheck, Loader2, ArrowLeft } from 'lucide-react';
+
+export type ProfileSection = 'profile' | 'password' | 'all';
 
 export default function ProfileForm({
   user,
+  section = 'all',
+  backRoute = '/submit',
   updateProfileAction,
   updatePasswordAction,
 }: {
   user: any;
+  section?: ProfileSection;
+  backRoute?: string;
   updateProfileAction: (formData: FormData) => Promise<any>;
   updatePasswordAction: (formData: FormData) => Promise<any>;
 }) {
+  const [mobileTab, setMobileTab] = useState<'profile' | 'password'>('profile');
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [loadingPassword, setLoadingPassword] = useState(false);
   const [showCurrentPwd, setShowCurrentPwd] = useState(false);
@@ -67,10 +75,51 @@ export default function ProfileForm({
     }
   };
 
+  const showProfileCard = section === 'profile' || section === 'all';
+  const showPasswordCard = section === 'password' || section === 'all';
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+    <div className="space-y-5">
+      {/* SEGMENTED SWITCHER MOBILE (HANYA SAAT MODE GABUNGAN / ADMIN) */}
+      {section === 'all' && (
+        <div className="md:hidden bg-segmented p-1 rounded-xl border border-line grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => setMobileTab('profile')}
+            className={`btn-tactile py-2 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+              mobileTab === 'profile'
+                ? 'bg-surface text-ink shadow-xs border border-line'
+                : 'text-muted hover:text-ink'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" /> Data Profil
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('password')}
+            className={`btn-tactile py-2 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+              mobileTab === 'password'
+                ? 'bg-surface text-ink shadow-xs border border-line'
+                : 'text-muted hover:text-ink'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" /> Ganti Password
+          </button>
+        </div>
+      )}
+
+      <div
+        className={`grid grid-cols-1 ${
+          section === 'all' ? 'md:grid-cols-2' : ''
+        } gap-6 items-start`}
+      >
       {/* KARTU 1: DATA PROFIL UMUM */}
-      <div className="bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+      {showProfileCard && (
+      <div
+        className={`${
+          section === 'all' && mobileTab !== 'profile' ? 'hidden md:block' : 'block'
+        } bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]`}
+      >
         <div className="flex items-center gap-3 pb-4 mb-4 md:mb-5 border-b border-line">
           <div className="bg-muted-surface text-ink p-2 rounded-xl md:rounded-lg border border-line">
             <User className="w-5 h-5" />
@@ -148,7 +197,7 @@ export default function ProfileForm({
             </>
           )}
 
-          <div className="pt-4 mt-4 border-t border-line">
+          <div className="pt-4 mt-4 border-t border-line space-y-2.5">
             <button
               type="submit"
               disabled={loadingProfile}
@@ -164,15 +213,25 @@ export default function ProfileForm({
                 'Simpan Perubahan'
               )}
             </button>
+            <Link
+              href={backRoute}
+              className="md:hidden btn-tactile w-full h-12 px-5 rounded-xl bg-subtle hover:bg-muted-surface text-ink border border-line-strong text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Kembali</span>
+            </Link>
           </div>
         </form>
       </div>
-
-      {/* PEMBATAS MOBILE ANTAR BAGIAN */}
-      <div className="md:hidden h-px bg-line my-1" />
+      )}
 
       {/* KARTU 2: GANTI PASSWORD */}
-      <div className="bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+      {showPasswordCard && (
+      <div
+        className={`${
+          section === 'all' && mobileTab !== 'password' ? 'hidden md:block' : 'block'
+        } bg-surface md:rounded-xl md:p-6 md:border md:border-line md:shadow-[0_1px_2px_rgba(20,20,19,0.04)]`}
+      >
         <div className="flex items-center gap-3 pb-4 mb-4 md:mb-5 border-b border-line">
           <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 p-2 rounded-xl md:rounded-lg border border-amber-200 dark:border-amber-800/70">
             <Lock className="w-5 h-5" />
@@ -251,7 +310,7 @@ export default function ProfileForm({
             </div>
           </div>
 
-          <div className="pt-4 mt-4 border-t border-line">
+          <div className="pt-4 mt-4 border-t border-line space-y-2.5">
             <button
               type="submit"
               disabled={loadingPassword}
@@ -269,8 +328,17 @@ export default function ProfileForm({
                 </>
               )}
             </button>
+            <Link
+              href={backRoute}
+              className="md:hidden btn-tactile w-full h-12 px-5 rounded-xl bg-subtle hover:bg-muted-surface text-ink border border-line-strong text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Kembali</span>
+            </Link>
           </div>
         </form>
+      </div>
+      )}
       </div>
     </div>
   );

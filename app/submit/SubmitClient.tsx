@@ -168,6 +168,7 @@ export type SubmitClientProps = {
   initialActivities: TechnicianActivityItem[];
   initialMonth: string;
   initialTodayDate: string;
+  initialTab?: 'form' | 'stats' | 'history' | 'account';
 };
 
 export default function SubmitClient({
@@ -180,11 +181,12 @@ export default function SubmitClient({
   initialActivities,
   initialMonth,
   initialTodayDate,
+  initialTab = 'form',
 }: SubmitClientProps) {
   const [loading, setLoading] = useState(false);
   const [submitProgress, setSubmitProgress] = useState(0);
   const [submitStage, setSubmitStage] = useState<'upload' | 'saving' | null>(null);
-  const [activeTab, setActiveTab] = useState<'form' | 'stats' | 'history' | 'account'>('form');
+  const [activeTab, setActiveTab] = useState<'form' | 'stats' | 'history' | 'account'>(initialTab);
   const [selectedMonth, setSelectedMonth] = useState(initialMonth);
 
   const [stats, setStats] = useState(initialStats);
@@ -682,7 +684,7 @@ export default function SubmitClient({
     <div className="min-h-dvh bg-canvas flex flex-col font-sans pb-24 sm:pb-10">
 
       {/* HEADER SOLID ANTI-GLASS (BERSIH & AMAN — KELUAR DIPINDAH KE TAB AKUN) */}
-      <header className="pt-safe bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 py-3 flex justify-between items-center">
+      <header className="bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 pt-safe pb-3 flex justify-between items-center">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 bg-ink rounded-xl flex items-center justify-center shrink-0">
             <FileText className="w-4 h-4 text-canvas" />
@@ -1558,7 +1560,7 @@ export default function SubmitClient({
               {/* MENU PENGATURAN NATIVE LIST */}
               <div className="bg-surface rounded-2xl sm:rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] divide-y divide-line overflow-hidden">
                 <Link
-                  href="/profile"
+                  href="/profile?tab=profile"
                   className="btn-tactile px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle transition-colors group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -1574,7 +1576,7 @@ export default function SubmitClient({
                 </Link>
 
                 <Link
-                  href="/profile"
+                  href="/profile?tab=password"
                   className="btn-tactile px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle transition-colors group"
                 >
                   <div className="flex items-center gap-3 min-w-0">

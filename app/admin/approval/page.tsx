@@ -1,15 +1,27 @@
 import prisma from '@/lib/prisma';
-import { approveReimbursement, rejectReimbursement } from '@/app/actions/admin';
+import {
+  approveReimbursement,
+  batchApproveReimbursements,
+  rejectReimbursement,
+} from '@/app/actions/admin';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getVerifiedSession } from '@/lib/session';
-import ApprovalTable, { type ApprovalMonthBucket } from '@/app/components/ApprovalTable';
+import ApprovalTable, {
+  type ApprovalMonthBucket,
+  type DuplicateMatch,
+} from '@/app/components/ApprovalTable';
 import Pagination from '@/app/components/Pagination';
 import BranchSwitcher, { type BranchSwitcherOption } from '@/app/components/BranchSwitcher';
 import { Suspense } from 'react';
 import { AlertTriangle, ArrowRight, Calendar, Clock, Lock } from 'lucide-react';
-import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
+import {
+  formatMonthLabelID,
+  getCurrentMonthWIB,
+  getMonthRangeWIB,
+  getTodayDateWIB,
+} from '@/lib/date-wib';
 import {
   getSystemBranchConfig,
   resolveBranchContext,
@@ -165,22 +177,77 @@ export default async function ApprovalPage({
         })
       : [];
 
-  // 4. SERIALISASI + STRIP URL BUKTI FOTO DI SERVER UNTUK BULAN YANG TERKUNCI
+  // 4. DETEKSI POTENSI DUPLIKAT OTOMATIS (Teknisi + Tanggal Bon WIB + Nominal sama persis, status non-REJECTED)
+  const duplicateIndex = new Map<string, DuplicateMatch[]>();
+  if (rawPendingList.length > 0) {
+    const pageUserIds = Array.from(new Set(rawPendingList.map((i) => i.userId)));
+    const timestamps = rawPendingList.map((i) => i.expenseDate.getTime());
+    const bufferMs = 36 * 60 * 60 * 1000;
+    const minDate = new Date(Math.min(...timestamps) - bufferMs);
+    const maxDate = new Date(Math.max(...timestamps) + bufferMs);
+
+    const candidateRows = await prisma.expense.findMany({
+      where: {
+        userId: { in: pageUserIds },
+        status: { in: ['PENDING', 'APPROVED', 'PAID'] },
+        expenseDate: { gte: minDate, lte: maxDate },
+      },
+      select: {
+        id: true,
+        userId: true,
+        amount: true,
+        expenseDate: true,
+        status: true,
+        createdAt: true,
+        description: true,
+        category: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+
+    for (const row of candidateRows) {
+      const key = `${row.userId}::${getTodayDateWIB(row.expenseDate)}::${Math.round(Number(row.amount))}`;
+      const matchItem: DuplicateMatch = {
+        id: row.id,
+        status: row.status,
+        createdAt: row.createdAt.toISOString(),
+        categoryName: row.category?.name ?? null,
+        branchName: row.branch?.name ?? null,
+        description: row.description ?? null,
+      };
+      const existing = duplicateIndex.get(key);
+      if (existing) existing.push(matchItem);
+      else duplicateIndex.set(key, [matchItem]);
+    }
+  }
+
+  // 5. SERIALISASI + STRIP URL BUKTI FOTO DI SERVER UNTUK BULAN YANG TERKUNCI
   const pendingList = rawPendingList.map((item) => {
     const itemMonthKey = getCurrentMonthWIB(item.expenseDate);
     const isLocked = Boolean(activeUnlockedMonth && itemMonthKey > activeUnlockedMonth);
+    const dupKey = `${item.userId}::${getTodayDateWIB(item.expenseDate)}::${Math.round(Number(item.amount))}`;
+    const duplicateMatches = (duplicateIndex.get(dupKey) ?? []).filter((m) => m.id !== item.id);
+
     return {
       ...item,
       amount: item.amount.toNumber(),
       isLocked,
       attachmentsCount: item.attachments.length,
       attachments: isLocked ? [] : item.attachments,
+      duplicateMatches,
     };
   });
 
   async function handleApprove(formData: FormData) {
     'use server';
     const result = await approveReimbursement(formData);
+    revalidatePath('/admin/approval');
+    return result;
+  }
+
+  async function handleBatchApprove(expenseIds: string[]) {
+    'use server';
+    const result = await batchApproveReimbursements(expenseIds);
     revalidatePath('/admin/approval');
     return result;
   }
@@ -445,6 +512,7 @@ export default async function ApprovalPage({
         totalPendingAll={totalPendingAll}
         branchParam={branchCtx.branchParam}
         approveAction={handleApprove}
+        batchApproveAction={handleBatchApprove}
         rejectAction={handleReject}
       />
 
