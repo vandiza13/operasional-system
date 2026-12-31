@@ -69,7 +69,22 @@ export default async function SubmitPage({
       initialCategories={categories}
       initialMultiBranchEnabled={branchConfig.multiBranchEnabled}
       initialBranches={branchConfig.activeBranches.map((b) => ({ id: b.id, name: b.name }))}
-      initialStats={stats ?? { pending: 0, approved: 0, paid: 0, rejectedCount: 0, queuePosition: 0 }}
+      initialStats={
+        stats ?? {
+          pending: 0,
+          approved: 0,
+          paid: 0,
+          pendingCount: 0,
+          approvedCount: 0,
+          paidCount: 0,
+          rejectedCount: 0,
+          totalActiveAmount: 0,
+          totalActiveCount: 0,
+          queuePosition: 0,
+          categories: [],
+          monthlyTrend: [],
+        }
+      }
       initialPayouts={payouts ?? []}
       initialActivities={activities ?? []}
       initialMonth={initialMonth}

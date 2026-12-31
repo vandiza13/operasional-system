@@ -10,6 +10,8 @@ import {
   type ClaimHistory,
   type PayoutSlip,
   type TechnicianActivityItem,
+  type TechnicianStats,
+  type TechnicianMonthlyTrendPoint,
 } from '@/app/actions/stats';
 import { logoutUser } from '@/app/actions/auth';
 import VandizaBrand from '@/app/components/VandizaBrand';
@@ -45,6 +47,8 @@ import {
   Car,
   Gauge,
   ChevronRight,
+  ChevronLeft,
+  ChevronDown,
   Bell,
   Banknote,
   Copy,
@@ -53,14 +57,17 @@ import {
   Mail,
   ShieldCheck,
   Palette,
+  TrendingUp,
+  PieChart,
+  ArrowRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getTodayDateWIB, formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
 import { compressClaimImage } from '@/lib/image-compress';
 import ModalPortal from '@/app/components/ModalPortal';
 import ImageLightbox, { type LightboxImageItem } from '@/app/components/ImageLightbox';
-import { m } from 'motion/react';
-import { AnimatedCurrency, LUXURY_SPRING } from '@/app/components/MotionPrimitives';
+import { AnimatePresence, m } from 'motion/react';
+import { AnimatedCurrency, LUXURY_EASE, LUXURY_SPRING } from '@/app/components/MotionPrimitives';
 
 type Category = { id: string; name: string };
 type BranchOption = { id: string; name: string };
@@ -163,7 +170,7 @@ export type SubmitClientProps = {
   initialCategories: Category[];
   initialMultiBranchEnabled: boolean;
   initialBranches: BranchOption[];
-  initialStats: { pending: number; approved: number; paid: number; rejectedCount: number; queuePosition: number };
+  initialStats: TechnicianStats;
   initialPayouts: PayoutSlip[];
   initialActivities: TechnicianActivityItem[];
   initialMonth: string;
@@ -680,6 +687,21 @@ export default function SubmitClient({
   const [selYear, selMonth] = selectedMonth.split('-');
   const selectedMonthName = MONTHS[parseInt(selMonth, 10) - 1];
 
+  const jumpToHistoryStatus = (status: 'ALL' | 'PENDING' | 'APPROVED' | 'PAID' | 'REJECTED') => {
+    setHistoryStatus(status);
+    setHistorySearch('');
+    setActiveTab('history');
+  };
+
+  const paidPercent =
+    stats.totalActiveAmount > 0 ? (stats.paid / stats.totalActiveAmount) * 100 : 0;
+  const approvedPercent =
+    stats.totalActiveAmount > 0 ? (stats.approved / stats.totalActiveAmount) * 100 : 0;
+  const pendingPercent =
+    stats.totalActiveAmount > 0 ? (stats.pending / stats.totalActiveAmount) * 100 : 0;
+
+  const TECH_CATEGORY_COLORS = ['#059669', '#2563EB', '#D97706', '#E11D48', '#7C3AED', '#64748B'];
+
   return (
     <div className="min-h-dvh bg-canvas flex flex-col font-sans pb-24 sm:pb-10">
 
@@ -1189,45 +1211,251 @@ export default function SubmitClient({
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-lg font-bold text-ink tracking-tight">Ringkasan Laporan</h3>
 
-                <div className="relative flex items-center gap-2 bg-surface hover:bg-muted-surface transition-colors border border-line px-3 py-2 rounded-lg cursor-pointer">
-                  <Calendar className="w-4 h-4 text-body" />
-                  <div className="text-xs text-ink font-semibold tabular-nums">
-                    {selectedMonthName} {selYear}
+                <TechnicianMonthPicker value={selectedMonth} onChange={setSelectedMonth} />
+              </div>
+
+              {/* BANNER PERINGATAN BON DITOLAK (JIKA ADA DI BULAN INI) */}
+              {stats.rejectedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => jumpToHistoryStatus('REJECTED')}
+                  className="card-luxury w-full text-left bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70 rounded-xl p-3.5 flex items-center justify-between gap-3 group"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-900/60 border border-rose-200 dark:border-rose-800 flex items-center justify-center text-rose-700 dark:text-rose-300 shrink-0 mt-0.5">
+                      <AlertTriangle className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-rose-900 dark:text-rose-200">
+                        {stats.rejectedCount} Bon Ditolak pada {selectedMonthName} {selYear}
+                      </p>
+                      <p className="text-[11px] text-rose-800/85 dark:text-rose-300/85 mt-0.5">
+                        Ketuk untuk lihat alasan penolakan &amp; ajukan ulang.
+                      </p>
+                    </div>
                   </div>
-                  <input
-                    type="month"
-                    value={selectedMonth}
-                    onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  />
+                  <ArrowRight className="w-4 h-4 text-rose-700 dark:text-rose-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </button>
+              )}
+
+              {/* HERO TOTAL PENGAJUAN & PROGRESS BAR PENCAIRAN */}
+              <div className="card-metric bg-surface border border-line-strong rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Total Pengajuan · {selectedMonthName} {selYear}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-bold text-ink tracking-tight tabular-nums mt-1">
+                      <AnimatedCurrency value={stats.totalActiveAmount} />
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                      {Math.round(paidPercent)}% Cair
+                    </span>
+                    <p className="text-[11px] font-medium text-muted mt-1 tabular-nums">
+                      {stats.totalActiveCount} bon aktif
+                    </p>
+                  </div>
+                </div>
+
+                {/* MULTI-SEGMENT PROGRESS BAR */}
+                <div className="space-y-2">
+                  <div className="w-full h-2.5 rounded-full bg-muted-surface overflow-hidden flex gap-0.5 p-0.5 border border-line">
+                    {paidPercent > 0 && (
+                      <m.div
+                        key={`prog-paid-${selectedMonth}-${stats.paid}`}
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{ duration: 0.5, ease: LUXURY_EASE }}
+                        style={{ width: `${Math.max(paidPercent, 3)}%`, transformOrigin: 'left' }}
+                        className="h-full bg-emerald-600 dark:bg-emerald-500 first:rounded-l-full last:rounded-r-full"
+                      />
+                    )}
+                    {approvedPercent > 0 && (
+                      <m.div
+                        key={`prog-app-${selectedMonth}-${stats.approved}`}
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{ duration: 0.5, delay: 0.06, ease: LUXURY_EASE }}
+                        style={{ width: `${Math.max(approvedPercent, 3)}%`, transformOrigin: 'left' }}
+                        className="h-full bg-blue-600 dark:bg-blue-500 first:rounded-l-full last:rounded-r-full"
+                      />
+                    )}
+                    {pendingPercent > 0 && (
+                      <m.div
+                        key={`prog-pend-${selectedMonth}-${stats.pending}`}
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{ duration: 0.5, delay: 0.12, ease: LUXURY_EASE }}
+                        style={{ width: `${Math.max(pendingPercent, 3)}%`, transformOrigin: 'left' }}
+                        className="h-full bg-amber-500 dark:bg-amber-400 first:rounded-l-full last:rounded-r-full"
+                      />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-500" />
+                      Cair <strong className="text-ink">{Math.round(paidPercent)}%</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-500" />
+                      Antrean <strong className="text-ink">{Math.round(approvedPercent)}%</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
+                      Dicek <strong className="text-ink">{Math.round(pendingPercent)}%</strong>
+                    </span>
+                  </div>
                 </div>
               </div>
 
+              {/* 3 KARTU METRIK RUPIAH + JUMLAH BON (KETUK LOMPAT KE TAB RIWAYAT TERFILTER) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => jumpToHistoryStatus('PENDING')}
+                  className="card-luxury text-left bg-surface p-4 rounded-xl border border-line hover:border-amber-300 dark:hover:border-amber-800/80 shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex sm:flex-col items-center sm:items-start justify-between gap-2 group"
+                >
+                  <div>
+                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" /> Sedang Dicek
+                    </p>
+                    <p className="text-lg font-bold text-ink mt-1.5 sm:mt-2 tabular-nums">
+                      <AnimatedCurrency value={stats.pending} />
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-muted group-hover:text-ink tabular-nums sm:w-full sm:justify-between sm:pt-2 sm:border-t sm:border-line/70">
+                    <span>{stats.pendingCount} bon</span>
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => jumpToHistoryStatus('APPROVED')}
+                  className="card-luxury text-left bg-surface p-4 rounded-xl border border-line hover:border-blue-300 dark:hover:border-blue-800/80 shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex sm:flex-col items-center sm:items-start justify-between gap-2 group"
+                >
+                  <div>
+                    <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5" /> Menunggu Cair
+                    </p>
+                    <p className="text-lg font-bold text-ink mt-1.5 sm:mt-2 tabular-nums">
+                      <AnimatedCurrency value={stats.approved} />
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-muted group-hover:text-ink tabular-nums sm:w-full sm:justify-between sm:pt-2 sm:border-t sm:border-line/70">
+                    <span>{stats.approvedCount} bon</span>
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => jumpToHistoryStatus('PAID')}
+                  className="card-luxury text-left bg-surface p-4 rounded-xl border border-line hover:border-emerald-300 dark:hover:border-emerald-800/80 shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex sm:flex-col items-center sm:items-start justify-between gap-2 group"
+                >
+                  <div>
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Sudah Cair
+                    </p>
+                    <p className="text-lg font-bold text-ink mt-1.5 sm:mt-2 tabular-nums">
+                      <AnimatedCurrency value={stats.paid} />
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-muted group-hover:text-ink tabular-nums sm:w-full sm:justify-between sm:pt-2 sm:border-t sm:border-line/70">
+                    <span>{stats.paidCount} bon</span>
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+              </div>
+
               {/* HERO POSISI ANTREAN */}
-              <div className="card-metric bg-surface text-ink border border-line-strong p-5 rounded-xl flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+              <div className="card-metric bg-surface text-ink border border-line p-4 sm:p-5 rounded-xl flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
                 <div>
                   <p className="text-[11px] font-semibold text-muted uppercase tracking-wider">Posisi Antrean Pencairan</p>
-                  <p className="text-sm text-body mt-1">Urutan giliran transfer dana Anda</p>
+                  <p className="text-xs sm:text-sm text-body mt-0.5">Urutan giliran transfer dana Anda</p>
                 </div>
                 <div className="bg-muted-surface border border-line px-4 py-2 rounded-lg text-2xl font-bold text-ink tabular-nums shrink-0">
                   {stats.queuePosition > 0 ? `#${stats.queuePosition}` : '-'}
                 </div>
               </div>
 
-              {/* METRIK RUPIAH */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
-                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Sedang Dicek</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.pending} /></p>
+              {/* MINI GRAFIK TREN 6 BULAN PRIBADI (LINE CHART RINGKAS) */}
+              {stats.monthlyTrend && stats.monthlyTrend.length > 0 && (
+                <TechnicianMiniTrendChart
+                  points={stats.monthlyTrend}
+                  selectedMonth={selectedMonth}
+                />
+              )}
+
+              {/* RINCIAN BIAYA PER KATEGORI PRIBADI */}
+              <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-ink flex items-center gap-2">
+                      <PieChart className="w-4 h-4 text-body" /> Rincian Biaya per Kategori
+                    </h4>
+                    <p className="text-[11px] text-muted mt-0.5">
+                      Komposisi pengajuan aktif Anda di {selectedMonthName} {selYear}.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-muted bg-subtle border border-line px-2 py-0.5 rounded-md tabular-nums shrink-0">
+                    {stats.categories.length} Pos
+                  </span>
                 </div>
-                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
-                  <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400 flex items-center gap-1.5"><Building className="w-3.5 h-3.5" /> Menunggu Cair</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.approved} /></p>
-                </div>
-                <div className="card-metric bg-surface p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
-                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" /> Sudah Cair</p>
-                  <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.paid} /></p>
-                </div>
+
+                {stats.categories.length === 0 ? (
+                  <p className="text-xs text-muted text-center py-4">
+                    Belum ada pengeluaran kategori pada periode ini.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {stats.categories.map((cat, idx) => {
+                      const color = TECH_CATEGORY_COLORS[idx % TECH_CATEGORY_COLORS.length];
+                      return (
+                        <div key={cat.id} className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                style={{ backgroundColor: color }}
+                              />
+                              <span className="font-bold text-ink truncate">{cat.name}</span>
+                              <span className="text-[11px] text-muted tabular-nums shrink-0">
+                                ({cat.count} bon)
+                              </span>
+                            </span>
+                            <span className="font-bold text-ink tabular-nums shrink-0">
+                              {formatRp(cat.total)}{' '}
+                              <span className="text-muted font-semibold">
+                                · {cat.percent.toFixed(0)}%
+                              </span>
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-muted-surface overflow-hidden">
+                            <m.div
+                              key={`tech-cat-${selectedMonth}-${cat.id}`}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: 1 }}
+                              transition={{
+                                duration: 0.5,
+                                delay: 0.06 + idx * 0.045,
+                                ease: LUXURY_EASE,
+                              }}
+                              style={{
+                                width: `${Math.max(cat.percent, 2)}%`,
+                                backgroundColor: color,
+                                transformOrigin: 'left',
+                              }}
+                              className="h-full rounded-full"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* SLIP / RIWAYAT PENCAIRAN (PAYOUT BATCH PER TRANSFER) */}
@@ -1328,18 +1556,7 @@ export default function SubmitClient({
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-lg font-bold text-ink tracking-tight">Riwayat Klaim</h3>
 
-                <div className="relative flex items-center gap-2 bg-surface hover:bg-muted-surface transition-colors border border-line px-3 py-2 rounded-lg cursor-pointer">
-                  <Calendar className="w-4 h-4 text-body" />
-                  <div className="text-xs text-ink font-semibold tabular-nums">
-                    {selectedMonthName} {selYear}
-                  </div>
-                  <input
-                    type="month"
-                    value={selectedMonth}
-                    onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  />
-                </div>
+                <TechnicianMonthPicker value={selectedMonth} onChange={setSelectedMonth} />
               </div>
 
               {!claimsLoading && claims.length > 0 && (
@@ -1437,12 +1654,12 @@ export default function SubmitClient({
                           claim.status === 'REJECTED' ? 'border-rose-200 dark:border-rose-800/70' : 'border-line'
                         }`}
                       >
-                        <div className={`px-4 py-2.5 border-b flex items-center justify-between ${claim.status === 'REJECTED' ? 'bg-rose-50/50 border-rose-100' : 'bg-subtle border-line'}`}>
+                        <div className={`px-4 py-2.5 border-b flex items-center justify-between gap-2 ${claim.status === 'REJECTED' ? 'bg-rose-50/50 dark:bg-rose-950/35 border-rose-100 dark:border-rose-800/60' : 'bg-subtle border-line'}`}>
                           <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border inline-flex items-center gap-1 ${statusBadge.cls}`}>
                             {statusBadge.icon} {statusBadge.label}
                           </span>
                           <span className="text-xs text-muted font-medium tabular-nums">
-                            {new Date(claim.expenseDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            Tgl Bon: {new Date(claim.expenseDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })}
                           </span>
                         </div>
 
@@ -1509,6 +1726,16 @@ export default function SubmitClient({
                               </p>
                             </div>
                           )}
+
+                          <div className="mt-3 pt-2.5 border-t border-line/70 flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              Diinput: {formatDateTimeWIB(claim.createdAt)}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 font-semibold text-body">
+                              Detail <ChevronRight className="w-3.5 h-3.5" />
+                            </span>
+                          </div>
                         </div>
                       </div>
                     );
@@ -2465,6 +2692,23 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
   const formatRp = (angka: number) =>
     new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
 
+  const formatModalDateTimeWIB = (date: Date | string) => {
+    const d = new Date(date);
+    const datePart = d.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    });
+    const timePart = d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    });
+    return `${datePart}, ${timePart} WIB`;
+  };
+
   let rejectionReason = null;
   if (claim && claim.status === 'REJECTED' && claim.description && claim.description.includes('REJECTED:')) {
     const match = claim.description.match(/REJECTED:\s*(.+?)(?:\n|$)/);
@@ -2553,7 +2797,7 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
                     {claim.status === 'PAID' && (
                       <div className="mt-3 bg-surface rounded-lg p-3 border border-emerald-200 dark:border-emerald-800/70 text-xs text-ink space-y-1">
                         {claim.paidAt && (
-                          <p><span className="text-muted">Tanggal Cair:</span> <strong className="tabular-nums">{new Date(claim.paidAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB</strong></p>
+                          <p><span className="text-muted">Tanggal Cair:</span> <strong className="tabular-nums">{formatModalDateTimeWIB(claim.paidAt)}</strong></p>
                         )}
                         {claim.paymentReference && (
                           <p><span className="text-muted">Referensi Transfer:</span> <strong className="font-mono">{claim.paymentReference}</strong></p>
@@ -2584,12 +2828,26 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
                       <div>
                         <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Tanggal Bon</p>
                         <p className="font-semibold text-ink mt-0.5 tabular-nums">
-                          {new Date(claim.expenseDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                          {new Date(claim.expenseDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Waktu Input</p>
+                        <p className="font-semibold text-ink mt-0.5 tabular-nums">
+                          {claim.createdAt ? formatModalDateTimeWIB(claim.createdAt) : '-'}
                         </p>
                       </div>
                       <div>
                         <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Plat Kendaraan</p>
                         <p className="font-semibold text-ink mt-0.5 uppercase">{claim.vehiclePlate || '-'}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Jarak Tempuh</p>
+                        <p className="font-semibold text-ink mt-0.5 tabular-nums">
+                          {claim.kmBefore !== null && claim.kmAfter !== null
+                            ? `${Math.max(0, claim.kmAfter - claim.kmBefore).toLocaleString('id-ID')} km`
+                            : '-'}
+                        </p>
                       </div>
                       <div>
                         <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">KM Sebelum</p>
@@ -2604,13 +2862,6 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
                         </p>
                       </div>
                     </div>
-
-                    {claim.kmBefore !== null && claim.kmAfter !== null && (
-                      <div className="pt-2 border-t border-line flex justify-between items-center text-xs">
-                        <span className="font-semibold text-muted">Total Jarak Tempuh</span>
-                        <span className="font-bold text-ink tabular-nums">{Math.max(0, claim.kmAfter - claim.kmBefore).toLocaleString('id-ID')} km</span>
-                      </div>
-                    )}
 
                     <div className="pt-2.5 border-t border-line">
                       <p className="text-[10px] uppercase font-semibold text-muted tracking-wider">Deskripsi Pekerjaan / Tiket</p>
@@ -2668,5 +2919,406 @@ function ClaimDetailModal({ claimId, onClose }: { claimId: string; onClose: () =
         />
       )}
     </>
+  );
+}
+
+// ============================================================================
+// MONTH PICKER CUSTOM (BERFUNGSI MULUS DI LAPTOP/DESKTOP MAUPUN HP)
+// ============================================================================
+function TechnicianMonthPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (nextMonth: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [yearStr, monthStr] = value.split('-');
+  const parsedYear = parseInt(yearStr, 10) || new Date().getFullYear();
+  const parsedMonthIdx = (parseInt(monthStr, 10) || 1) - 1;
+  const [displayYear, setDisplayYear] = useState(parsedYear);
+
+  useEffect(() => {
+    setDisplayYear(parsedYear);
+  }, [parsedYear]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isOpen]);
+
+  const handleSelect = (monthIdx: number) => {
+    const mm = String(monthIdx + 1).padStart(2, '0');
+    onChange(`${displayYear}-${mm}`);
+    setIsOpen(false);
+  };
+
+  return (
+    <div ref={containerRef} className="relative z-20">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-label="Pilih bulan laporan"
+        className="btn-tactile flex items-center gap-2 bg-surface hover:bg-muted-surface transition-colors border border-line-strong px-3 py-2 rounded-lg text-xs text-ink font-semibold tabular-nums"
+      >
+        <Calendar className="w-3.5 h-3.5 text-body shrink-0" />
+        <span>
+          {MONTHS[parsedMonthIdx] || monthStr} {yearStr}
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-muted transition-transform duration-150 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {isOpen && (
+          <m.div
+            key="tech-month-popover"
+            initial={{ opacity: 0, y: -5, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: LUXURY_EASE }}
+            style={{ transformOrigin: 'top right' }}
+            className="absolute right-0 top-full mt-2 w-64 bg-surface border border-line rounded-xl shadow-[0_12px_32px_rgba(20,20,19,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.55)] p-3 z-50"
+          >
+            <div className="flex items-center justify-between mb-2.5 bg-subtle border border-line p-1 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setDisplayYear((y) => y - 1)}
+                aria-label="Tahun sebelumnya"
+                className="p-1.5 hover:bg-muted-surface rounded-md transition-colors text-body hover:text-ink"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-bold text-sm text-ink tabular-nums px-2">{displayYear}</span>
+              <button
+                type="button"
+                onClick={() => setDisplayYear((y) => y + 1)}
+                aria-label="Tahun berikutnya"
+                className="p-1.5 hover:bg-muted-surface rounded-md transition-colors text-body hover:text-ink"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {MONTHS.map((mName, idx) => {
+                const isSelected = displayYear === parsedYear && idx === parsedMonthIdx;
+                return (
+                  <button
+                    key={mName}
+                    type="button"
+                    onClick={() => handleSelect(idx)}
+                    className={`btn-tactile py-2 text-xs font-semibold rounded-lg transition-colors ${
+                      isSelected
+                        ? 'bg-[#141413] text-white dark:bg-[#F3F3EE] dark:text-[#141413]'
+                        : 'bg-subtle text-body hover:bg-muted-surface hover:text-ink'
+                    }`}
+                  >
+                    {mName.substring(0, 3)}
+                  </button>
+                );
+              })}
+            </div>
+          </m.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ============================================================================
+// MINI GRAFIK TREN 6 BULAN PRIBADI TEKNISI (LINE CHART RINGKAS INTERAKTIF)
+// ============================================================================
+function TechnicianMiniTrendChart({
+  points,
+  selectedMonth,
+}: {
+  points: TechnicianMonthlyTrendPoint[];
+  selectedMonth: string;
+}) {
+  const [activeIdx, setActiveIdx] = useState(Math.max(0, points.length - 1));
+
+  useEffect(() => {
+    setActiveIdx(Math.max(0, points.length - 1));
+  }, [selectedMonth, points.length]);
+
+  const formatRp = (val: number) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0,
+    }).format(Math.round(val));
+
+  const formatCompact = (val: number) => {
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1).replace('.', ',')} jt`;
+    if (val >= 1_000) return `${Math.round(val / 1_000)} rb`;
+    return `${Math.round(val)}`;
+  };
+
+  const rawMax = Math.max(...points.map((p) => p.total), 0);
+  const yMax = (() => {
+    if (rawMax <= 0) return 500_000;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
+    const norm = rawMax / mag;
+    const factor = norm <= 1.5 ? 1.5 : norm <= 2 ? 2 : norm <= 3 ? 3 : norm <= 5 ? 5 : 10;
+    return factor * mag;
+  })();
+
+  const svgWidth = 440;
+  const svgHeight = 166;
+  const padLeft = 22;
+  const padRight = 22;
+  const padTop = 30;
+  const padBottom = 34;
+  const plotWidth = svgWidth - padLeft - padRight;
+  const plotHeight = svgHeight - padTop - padBottom;
+
+  const coords = points.map((p, idx) => {
+    const denom = Math.max(points.length - 1, 1);
+    const x = padLeft + (idx / denom) * plotWidth;
+    const y = padTop + plotHeight - (p.total / yMax) * plotHeight;
+    return { ...p, idx, x, y };
+  });
+
+  const linePath = (() => {
+    if (coords.length === 0) return '';
+    if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
+    const baselineY = padTop + plotHeight;
+    let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const p0 = coords[Math.max(0, i - 1)];
+      const p1 = coords[i];
+      const p2 = coords[i + 1];
+      const p3 = coords[Math.min(coords.length - 1, i + 2)];
+      const t = 0.2;
+      const cp1x = p1.x + (p2.x - p0.x) * t;
+      const cp1y = Math.min(baselineY, Math.max(padTop, p1.y + (p2.y - p0.y) * t));
+      const cp2x = p2.x - (p3.x - p1.x) * t;
+      const cp2y = Math.min(baselineY, Math.max(padTop, p2.y - (p3.y - p1.y) * t));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  })();
+
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotHeight).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotHeight).toFixed(1)} Z`
+      : '';
+
+  const focused = coords[activeIdx] ?? coords[coords.length - 1];
+
+  return (
+    <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] space-y-3.5">
+      <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+        <div>
+          <h4 className="text-sm font-bold text-ink flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+            Tren 6 Bulan Terakhir
+          </h4>
+          <p className="text-[11px] text-muted mt-0.5">
+            Ketuk titik bulan untuk melihat total klaim.
+          </p>
+        </div>
+
+        {focused && (
+          <div className="bg-subtle border border-line rounded-lg px-2.5 py-1.5 text-right shrink-0 overflow-hidden">
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div
+                key={focused.monthKey}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
+                transition={{ duration: 0.14, ease: LUXURY_EASE }}
+              >
+                <p className="text-[10px] font-semibold text-muted">{focused.fullLabel}</p>
+                <p className="text-xs font-bold text-ink tabular-nums">
+                  {formatRp(focused.total)}{' '}
+                  <span className="font-medium text-muted">({focused.count})</span>
+                </p>
+              </m.div>
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+
+      <svg
+        key={`tech-trend-${selectedMonth}`}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        className="w-full h-auto overflow-visible select-none"
+        role="img"
+        aria-label="Grafik garis tren klaim pribadi 6 bulan terakhir"
+      >
+        {[0, 0.5, 1].map((r, i) => {
+          const y = padTop + plotHeight - r * plotHeight;
+          return (
+            <line
+              key={i}
+              x1={padLeft}
+              x2={svgWidth - padRight}
+              y1={y}
+              y2={y}
+              stroke="currentColor"
+              className="text-line"
+              strokeWidth="1"
+              strokeDasharray={i === 0 ? undefined : '4 4'}
+            />
+          );
+        })}
+
+        {areaPath && (
+          <m.path
+            d={areaPath}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, delay: 0.15, ease: LUXURY_EASE }}
+            fill="currentColor"
+            className="text-emerald-600/[0.08] dark:text-emerald-400/[0.11]"
+          />
+        )}
+
+        {focused && (
+          <m.line
+            animate={{ x1: focused.x, x2: focused.x }}
+            transition={LUXURY_SPRING}
+            y1={padTop - 4}
+            y2={padTop + plotHeight}
+            stroke="currentColor"
+            className="text-ink/25"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+          />
+        )}
+
+        {linePath && (
+          <m.path
+            d={linePath}
+            initial={{ pathLength: 0, opacity: 0.3 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ duration: 0.72, ease: LUXURY_EASE }}
+            fill="none"
+            stroke="currentColor"
+            className="text-emerald-600 dark:text-emerald-400"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {focused && (
+          <m.circle
+            animate={{ cx: focused.x, cy: focused.y }}
+            transition={LUXURY_SPRING}
+            r={10}
+            fill="currentColor"
+            className={
+              focused.isSelected
+                ? 'text-ink/15'
+                : 'text-emerald-600/20 dark:text-emerald-400/20'
+            }
+          />
+        )}
+
+        {focused && (
+          <m.rect
+            animate={{ x: focused.x - 9 }}
+            transition={LUXURY_SPRING}
+            y={padTop + plotHeight + 25}
+            width={18}
+            height={2.5}
+            rx={1.25}
+            fill="currentColor"
+            className="text-ink"
+          />
+        )}
+
+        {coords.map((pt, i) => {
+          const isFocused = pt.idx === activeIdx;
+          const colW = plotWidth / Math.max(coords.length - 1, 1);
+          return (
+            <g
+              key={pt.monthKey}
+              onMouseEnter={() => setActiveIdx(pt.idx)}
+              onClick={() => setActiveIdx(pt.idx)}
+              className="cursor-pointer"
+            >
+              <rect
+                x={pt.x - colW / 2}
+                y={padTop - 16}
+                width={colW}
+                height={plotHeight + padBottom + 16}
+                fill="transparent"
+              />
+              <m.circle
+                cx={pt.x}
+                cy={pt.y}
+                initial={{ scale: 0, opacity: 0 }}
+                animate={{ scale: isFocused ? 1.25 : 1, opacity: 1 }}
+                transition={{
+                  scale: LUXURY_SPRING,
+                  opacity: { duration: 0.22, delay: 0.18 + i * 0.05, ease: LUXURY_EASE },
+                }}
+                style={{ transformOrigin: `${pt.x}px ${pt.y}px` }}
+                r={pt.isSelected ? 5 : 4}
+                fill="currentColor"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                className={
+                  pt.isSelected
+                    ? 'text-ink stroke-surface'
+                    : isFocused
+                      ? 'text-emerald-600 dark:text-emerald-400 stroke-surface'
+                      : 'text-surface stroke-emerald-600 dark:stroke-emerald-400'
+                }
+              />
+              <text
+                x={pt.x}
+                y={Math.max(14, pt.y - 12)}
+                textAnchor="middle"
+                fill="currentColor"
+                className={`text-[10px] tabular-nums ${
+                  isFocused || pt.isSelected ? 'text-ink font-bold' : 'text-muted font-semibold'
+                }`}
+              >
+                {pt.total > 0 ? formatCompact(pt.total) : '0'}
+              </text>
+              <text
+                x={pt.x}
+                y={padTop + plotHeight + 19}
+                textAnchor="middle"
+                fill="currentColor"
+                className={`text-[10.5px] ${
+                  pt.isSelected
+                    ? 'text-ink font-bold'
+                    : isFocused
+                      ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                      : 'text-muted font-semibold'
+                }`}
+              >
+                {pt.shortLabel}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
