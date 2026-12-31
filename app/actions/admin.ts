@@ -11,33 +11,40 @@ import { parsePositiveAmount } from '@/lib/security';
 import { generateSecureTempPassword } from '@/lib/password';
 import { logSecurityEvent } from '@/lib/audit';
 import { formatMonthLabelID, getCurrentMonthWIB, getMonthRangeWIB } from '@/lib/date-wib';
-import { acquireBranchLedgerLock, getSystemBranchConfig, LEGACY_BRANCH_PARAM } from '@/lib/branch';
+import { acquireBranchLedgerLock, getSystemBranchConfig, LEGACY_BRANCH_LABEL, LEGACY_BRANCH_PARAM } from '@/lib/branch';
 
 /**
  * Cek apakah masih ada bon PENDING pada bulan kalender WIB yang lebih lama dari bon target.
- * Saat Mode Multi-Branch aktif, pengecekan dilakukan per branch agar operasional antar cabang terisolasi.
+ * Berlaku global lintas branch (termasuk data Pusat / Sebelum Multi-Branch) agar tidak ada bon
+ * bulan lalu yang terlewat di cabang mana pun sebelum bulan baru diproses.
  */
-async function findOlderPendingMonthLabel(
+async function findOlderPendingMonthInfo(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
   targetExpenseDate: Date,
-  branchId: string | null,
   multiBranchEnabled: boolean
-): Promise<string | null> {
+): Promise<{ monthLabel: string; branchLabel: string | null } | null> {
   const targetMonthKey = getCurrentMonthWIB(targetExpenseDate);
   const { startDate: targetMonthStart } = getMonthRangeWIB(targetMonthKey);
 
   const olderPending = await tx.expense.findFirst({
     where: {
       status: ExpenseStatus.PENDING,
-      ...(multiBranchEnabled ? { branchId } : {}),
       expenseDate: { lt: targetMonthStart },
     },
     orderBy: { expenseDate: 'asc' },
-    select: { expenseDate: true },
+    select: {
+      expenseDate: true,
+      branchId: true,
+      branch: { select: { name: true } },
+    },
   });
 
   if (!olderPending) return null;
-  return formatMonthLabelID(getCurrentMonthWIB(olderPending.expenseDate));
+  const monthLabel = formatMonthLabelID(getCurrentMonthWIB(olderPending.expenseDate));
+  const branchLabel = multiBranchEnabled
+    ? (olderPending.branch?.name ?? LEGACY_BRANCH_LABEL)
+    : null;
+  return { monthLabel, branchLabel };
 }
 
 // ============================================================================
@@ -87,17 +94,17 @@ export async function approveReimbursement(formData: FormData) {
         return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
-      const olderMonthLabel = await findOlderPendingMonthLabel(
+      // Kunci tutup buku berurutan global (termasuk bon bulan lalu di branch lain / Pusat)
+      const olderInfo = await findOlderPendingMonthInfo(
         tx,
         expense.expenseDate,
-        expense.branchId,
         branchConfig.multiBranchEnabled
       );
-      if (olderMonthLabel) {
+      if (olderInfo) {
+        const branchSuffix = olderInfo.branchLabel ? ` (${olderInfo.branchLabel})` : '';
         return {
           ok: false as const,
-          message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+          message: `Terkunci: Masih ada laporan pending di bulan ${olderInfo.monthLabel}${branchSuffix}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
         };
       }
 
@@ -211,34 +218,25 @@ export async function batchApproveReimbursements(expenseIds: string[]) {
         };
       }
 
-      // Validasi kunci tutup buku berurutan untuk setiap scope (per branch jika Multi-Branch aktif, atau global)
-      const newestPerScope = new Map<string, { branchId: string | null; newestDate: Date }>();
+      // Validasi kunci tutup buku berurutan global terhadap bon dengan tanggal terbaru di batch
+      let newestExpenseDate = pendingExpenses[0].expenseDate;
       for (const exp of pendingExpenses) {
-        const scopeKey = branchConfig.multiBranchEnabled
-          ? (exp.branchId ?? '__LEGACY__')
-          : '__GLOBAL__';
-        const existing = newestPerScope.get(scopeKey);
-        if (!existing || exp.expenseDate > existing.newestDate) {
-          newestPerScope.set(scopeKey, {
-            branchId: exp.branchId ?? null,
-            newestDate: exp.expenseDate,
-          });
+        if (exp.expenseDate > newestExpenseDate) {
+          newestExpenseDate = exp.expenseDate;
         }
       }
 
-      for (const scope of newestPerScope.values()) {
-        const olderMonthLabel = await findOlderPendingMonthLabel(
-          tx,
-          scope.newestDate,
-          scope.branchId,
-          branchConfig.multiBranchEnabled
-        );
-        if (olderMonthLabel) {
-          return {
-            ok: false as const,
-            message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
-          };
-        }
+      const olderInfo = await findOlderPendingMonthInfo(
+        tx,
+        newestExpenseDate,
+        branchConfig.multiBranchEnabled
+      );
+      if (olderInfo) {
+        const branchSuffix = olderInfo.branchLabel ? ` (${olderInfo.branchLabel})` : '';
+        return {
+          ok: false as const,
+          message: `Terkunci: Masih ada laporan pending di bulan ${olderInfo.monthLabel}${branchSuffix}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+        };
       }
 
       const validIds = pendingExpenses.map((e) => e.id);
@@ -341,17 +339,17 @@ export async function rejectReimbursement(formData: FormData) {
         return { ok: false as const, message: 'Laporan tidak ditemukan atau sudah diproses sebelumnya.' };
       }
 
-      // Kunci tutup buku berurutan (per branch jika Multi-Branch aktif)
-      const olderMonthLabel = await findOlderPendingMonthLabel(
+      // Kunci tutup buku berurutan global (termasuk bon bulan lalu di branch lain / Pusat)
+      const olderInfo = await findOlderPendingMonthInfo(
         tx,
         expense.expenseDate,
-        expense.branchId,
         branchConfig.multiBranchEnabled
       );
-      if (olderMonthLabel) {
+      if (olderInfo) {
+        const branchSuffix = olderInfo.branchLabel ? ` (${olderInfo.branchLabel})` : '';
         return {
           ok: false as const,
-          message: `Terkunci: Masih ada laporan pending di bulan ${olderMonthLabel}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
+          message: `Terkunci: Masih ada laporan pending di bulan ${olderInfo.monthLabel}${branchSuffix}. Selesaikan verifikasi bulan tersebut terlebih dahulu.`,
         };
       }
 

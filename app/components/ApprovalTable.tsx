@@ -120,6 +120,9 @@ export default function ApprovalTable({
   selectedMonth = null,
   currentMonthWIB,
   activeUnlockedMonth = null,
+  unlockedBranchParam = null,
+  unlockedBranchName = null,
+  unlockedGlobalCount,
   monthBuckets = [],
   totalPendingAll = 0,
   branchParam = null,
@@ -131,6 +134,9 @@ export default function ApprovalTable({
   selectedMonth?: string | null;
   currentMonthWIB?: string;
   activeUnlockedMonth?: string | null;
+  unlockedBranchParam?: string | null;
+  unlockedBranchName?: string | null;
+  unlockedGlobalCount?: number;
   monthBuckets?: ApprovalMonthBucket[];
   totalPendingAll?: number;
   branchParam?: string | null;
@@ -438,10 +444,13 @@ export default function ApprovalTable({
     [monthBuckets]
   );
   const unlockedBucket = activeUnlockedMonth ? bucketLookup.get(activeUnlockedMonth) ?? null : null;
+  const effectiveUnlockedCount = unlockedGlobalCount ?? unlockedBucket?.count;
+  const effectiveUnlockedBranchParam = unlockedBranchParam ?? branchParam;
 
-  const buildApprovalHref = (monthKey?: string | null) => {
+  const buildApprovalHref = (monthKey?: string | null, overrideBranch?: string | null) => {
     const params = new URLSearchParams();
-    if (branchParam) params.set('branch', branchParam);
+    const targetBranch = overrideBranch !== undefined ? overrideBranch : branchParam;
+    if (targetBranch) params.set('branch', targetBranch);
     if (monthKey) params.set('month', monthKey);
     const qs = params.toString();
     return qs ? `/admin/approval?${qs}` : '/admin/approval';
@@ -962,18 +971,24 @@ export default function ApprovalTable({
                         <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
                         <span>
                           Selesaikan dulu{' '}
-                          <strong className="tabular-nums">{unlockedBucket?.count ?? ''} bon</strong> di{' '}
-                          <strong>{unlockedMonthFull}</strong> untuk memproses laporan ini.
+                          <strong className="tabular-nums">{effectiveUnlockedCount ?? ''} bon</strong> di{' '}
+                          <strong>{unlockedMonthFull}</strong>
+                          {unlockedBranchName ? (
+                            <>
+                              {' '}({unlockedBranchName})
+                            </>
+                          ) : null}{' '}
+                          untuk memproses laporan ini.
                         </span>
                       </p>
                       {activeUnlockedMonth && (
                         <Link
-                          href={buildApprovalHref(activeUnlockedMonth)}
+                          href={buildApprovalHref(activeUnlockedMonth, effectiveUnlockedBranchParam)}
                           className="w-full py-2 px-3 rounded-lg bg-[#141413] hover:bg-[#2A2A27] text-white dark:bg-[#F3F3EE] dark:hover:bg-[#E2E2DA] dark:text-[#141413] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
                         >
                           <span>
                             Periksa {unlockedMonthShort}
-                            {unlockedBucket ? ` (${unlockedBucket.count} Bon)` : ''}
+                            {effectiveUnlockedCount ? ` (${effectiveUnlockedCount} Bon)` : ''}
                           </span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </Link>

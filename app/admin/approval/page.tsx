@@ -55,28 +55,84 @@ export default async function ApprovalPage({
 
   const branchConfig = await getSystemBranchConfig();
 
-  // Hitung jumlah pending per branch saat Multi-Branch ON untuk badge di BranchSwitcher
+  // 1B. AMBIL SELURUH RINGKASAN PENDING GLOBAL DALAM 1 QUERY (UNTUK BADGE BRANCH & KUNCI URUTAN BULAN GLOBAL)
+  const globalPendingMeta = await prisma.expense.findMany({
+    where: { status: 'PENDING' },
+    select: {
+      expenseDate: true,
+      amount: true,
+      branchId: true,
+    },
+  });
+
   const pendingBranchCounts = new Map<string, number>();
   let legacyPendingCount = 0;
-  let preferredBranchParam: string | null = null;
 
-  if (branchConfig.multiBranchEnabled) {
-    const grouped = await prisma.expense.groupBy({
-      by: ['branchId'],
-      where: { status: 'PENDING' },
-      _count: { _all: true },
-    });
-    for (const g of grouped) {
-      if (g.branchId === null) {
-        legacyPendingCount = g._count._all;
-      } else {
-        pendingBranchCounts.set(g.branchId, g._count._all);
-      }
+  // Hitung bucket bulan global (lintas seluruh branch & Pusat) untuk menegakkan kunci tutup buku tertib
+  const globalBucketMap = new Map<
+    string,
+    { count: number; totalAmount: number; branchCounts: Map<string, number> }
+  >();
+
+  for (const row of globalPendingMeta) {
+    if (row.branchId === null) {
+      legacyPendingCount += 1;
+    } else {
+      pendingBranchCounts.set(row.branchId, (pendingBranchCounts.get(row.branchId) ?? 0) + 1);
     }
-    // Default ke branch aktif pertama yang memiliki antrean pending (jika URL tidak memilih branch)
-    const firstWithPending = branchConfig.branches.find((b) => (pendingBranchCounts.get(b.id) ?? 0) > 0);
-    if (firstWithPending) preferredBranchParam = firstWithPending.id;
-    else if (legacyPendingCount > 0) preferredBranchParam = LEGACY_BRANCH_PARAM;
+
+    const mKey = getCurrentMonthWIB(row.expenseDate);
+    const amt = Number(row.amount);
+    const bParam = row.branchId ?? LEGACY_BRANCH_PARAM;
+    const prev = globalBucketMap.get(mKey);
+    if (prev) {
+      prev.count += 1;
+      prev.totalAmount += amt;
+      prev.branchCounts.set(bParam, (prev.branchCounts.get(bParam) ?? 0) + 1);
+    } else {
+      const bc = new Map<string, number>();
+      bc.set(bParam, 1);
+      globalBucketMap.set(mKey, { count: 1, totalAmount: amt, branchCounts: bc });
+    }
+  }
+
+  const sortedGlobalMonths = Array.from(globalBucketMap.entries()).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const globalOldestEntry = sortedGlobalMonths[0] ?? null;
+  const activeUnlockedMonth = globalOldestEntry ? globalOldestEntry[0] : null;
+  const globalOldestCount = globalOldestEntry ? globalOldestEntry[1].count : 0;
+  const globalOldestAmount = globalOldestEntry ? globalOldestEntry[1].totalAmount : 0;
+
+  // Cari branch tujuan utama yang menampung bon bulan terlama tersebut
+  let globalOldestBranchParam: string | null = null;
+  let globalOldestBranchName: string | null = null;
+  if (branchConfig.multiBranchEnabled && globalOldestEntry) {
+    const oldestBranchCounts = globalOldestEntry[1].branchCounts;
+    const matchedActive = branchConfig.branches.find(
+      (b) => (oldestBranchCounts.get(b.id) ?? 0) > 0
+    );
+    if (matchedActive) {
+      globalOldestBranchParam = matchedActive.id;
+      globalOldestBranchName = matchedActive.name;
+    } else if ((oldestBranchCounts.get(LEGACY_BRANCH_PARAM) ?? 0) > 0) {
+      globalOldestBranchParam = LEGACY_BRANCH_PARAM;
+      globalOldestBranchName = LEGACY_BRANCH_LABEL;
+    }
+  }
+
+  let preferredBranchParam: string | null = null;
+  if (branchConfig.multiBranchEnabled) {
+    // Prioritaskan branch yang memiliki bon bulan terlama agar admin langsung diarahkan menyelesaikan tunggakan
+    if (globalOldestBranchParam) {
+      preferredBranchParam = globalOldestBranchParam;
+    } else {
+      const firstWithPending = branchConfig.branches.find(
+        (b) => (pendingBranchCounts.get(b.id) ?? 0) > 0
+      );
+      if (firstWithPending) preferredBranchParam = firstWithPending.id;
+      else if (legacyPendingCount > 0) preferredBranchParam = LEGACY_BRANCH_PARAM;
+    }
   }
 
   const branchCtx = resolveBranchContext(branchConfig, resolvedParams?.branch, {
@@ -84,11 +140,13 @@ export default async function ApprovalPage({
   });
   const branchWhere = branchConfig.multiBranchEnabled ? { branchId: branchCtx.branchId } : {};
 
-  // Helper URL builder agar query branch tetap terjaga saat klik pill bulan
-  const buildApprovalHref = (monthKey?: string | null) => {
+  // Helper URL builder agar query branch tetap terjaga saat klik pill bulan atau loncat ke branch bulan terlama
+  const buildApprovalHref = (monthKey?: string | null, overrideBranchParam?: string | null) => {
     const params = new URLSearchParams();
-    if (branchConfig.multiBranchEnabled && branchCtx.branchParam) {
-      params.set('branch', branchCtx.branchParam);
+    const targetBranch =
+      overrideBranchParam !== undefined ? overrideBranchParam : branchCtx.branchParam;
+    if (branchConfig.multiBranchEnabled && targetBranch) {
+      params.set('branch', targetBranch);
     }
     if (monthKey) {
       params.set('month', monthKey);
@@ -97,14 +155,10 @@ export default async function ApprovalPage({
     return qs ? `/admin/approval?${qs}` : '/admin/approval';
   };
 
-  // 2. AMBIL RINGKASAN BULAN PENDING KHUSUS BRANCH AKTIF UNTUK PILL FILTER & KUNCI URUTAN BULAN
-  const allPendingMeta = await prisma.expense.findMany({
-    where: { status: 'PENDING', ...branchWhere },
-    select: {
-      expenseDate: true,
-      amount: true,
-    },
-  });
+  // 2. RINGKASAN BULAN PENDING UNTUK BRANCH YANG SEDANG DIBUKA
+  const allPendingMeta = branchConfig.multiBranchEnabled
+    ? globalPendingMeta.filter((r) => (r.branchId ?? null) === branchCtx.branchId)
+    : globalPendingMeta;
 
   const bucketMap = new Map<string, { count: number; totalAmount: number }>();
   let totalAmountAll = 0;
@@ -122,7 +176,6 @@ export default async function ApprovalPage({
     }
   }
 
-  // Urutkan kronologis dari bulan terlama; HANYA bulan paling lama (di branch ini) yang terbuka
   const monthBuckets: ApprovalMonthBucket[] = Array.from(bucketMap.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([monthKey, stats]) => ({
@@ -131,8 +184,13 @@ export default async function ApprovalPage({
       totalAmount: stats.totalAmount,
     }));
 
-  const oldestPendingBucket = monthBuckets[0] ?? null;
-  const activeUnlockedMonth = oldestPendingBucket?.monthKey ?? null;
+  const oldestPendingBucket = activeUnlockedMonth
+    ? {
+        monthKey: activeUnlockedMonth,
+        count: globalOldestCount,
+        totalAmount: globalOldestAmount,
+      }
+    : null;
 
   const totalPendingAll = allPendingMeta.length;
   const activeBucket = selectedMonth ? monthBuckets.find((b) => b.monthKey === selectedMonth) : null;
@@ -267,17 +325,28 @@ export default async function ApprovalPage({
     }).format(val);
 
   const hasMultipleMonths = monthBuckets.length > 1;
-  const pastMonthBuckets = monthBuckets.filter((b) => b.monthKey < currentMonthWIB);
-  const hasPastMonthPending = pastMonthBuckets.length > 0;
-  const pastPendingCount = pastMonthBuckets.reduce((sum, b) => sum + b.count, 0);
-  const pastPendingAmount = pastMonthBuckets.reduce((sum, b) => sum + b.totalAmount, 0);
-  const pastMonthLabels = pastMonthBuckets.map((b) => formatMonthLabelID(b.monthKey)).join(', ');
+  const globalPastMonths = sortedGlobalMonths.filter(([mKey]) => mKey < currentMonthWIB);
+  const hasPastMonthPending = globalPastMonths.length > 0;
+  const pastPendingCount = globalPastMonths.reduce((sum, [, s]) => sum + s.count, 0);
+  const pastPendingAmount = globalPastMonths.reduce((sum, [, s]) => sum + s.totalAmount, 0);
+  const pastMonthLabels = globalPastMonths.map(([mKey]) => formatMonthLabelID(mKey)).join(', ');
 
+  const isOldestInDifferentBranch = Boolean(
+    branchConfig.multiBranchEnabled &&
+      globalOldestBranchParam &&
+      globalOldestBranchParam !== branchCtx.branchParam
+  );
+  const hasLockedItemsOnPage = pendingList.some((item) => item.isLocked);
   const isViewingLockedMonth = Boolean(
-    selectedMonth && activeUnlockedMonth && selectedMonth > activeUnlockedMonth && filteredTotalCount > 0
+    (selectedMonth && activeUnlockedMonth && selectedMonth > activeUnlockedMonth && filteredTotalCount > 0) ||
+      hasLockedItemsOnPage
   );
   const isViewingActivePastMonth = Boolean(
-    selectedMonth && selectedMonth < currentMonthWIB && selectedMonth === activeUnlockedMonth && filteredTotalCount > 0
+    !isOldestInDifferentBranch &&
+      selectedMonth &&
+      selectedMonth < currentMonthWIB &&
+      selectedMonth === activeUnlockedMonth &&
+      filteredTotalCount > 0
   );
   const shouldShowAlertBanner = Boolean(
     oldestPendingBucket && (hasPastMonthPending || isViewingLockedMonth)
@@ -342,7 +411,7 @@ export default async function ApprovalPage({
           <BranchSwitcher
             options={branchOptions}
             selectedParam={branchCtx.branchParam}
-            helperText="Approval & kunci urutan bulan diproses terpisah per branch"
+            helperText="Approval disaring per branch · Kunci urutan bulan berlaku ketat agar bon bulan lalu tidak terlewat"
             resetParams={['page', 'month']}
           />
         </Suspense>
@@ -360,19 +429,25 @@ export default async function ApprovalPage({
             </div>
             <div className="space-y-1">
               <p className="text-sm font-bold text-amber-950 dark:text-amber-100">
-                {isViewingLockedMonth && selectedMonth
-                  ? `Periode ${formatMonthLabelID(selectedMonth)} Terkunci Sementara`
+                {isViewingLockedMonth
+                  ? `Periode ${selectedMonth ? formatMonthLabelID(selectedMonth) : 'Bulan Baru'} Terkunci Sementara`
                   : isViewingActivePastMonth && selectedMonth
                     ? `Menyelesaikan Verifikasi Bulan Lalu (${formatMonthLabelID(selectedMonth)})`
                     : 'Perhatian: Masih Ada Laporan Bulan Lalu yang Belum Diperiksa'}
               </p>
               <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
-                {isViewingLockedMonth && selectedMonth ? (
+                {isViewingLockedMonth ? (
                   <>
-                    Bukti foto dan tombol verifikasi untuk <strong>{formatMonthLabelID(selectedMonth)}</strong> dikunci hingga seluruh{' '}
+                    Bukti foto dan tombol verifikasi dikunci hingga seluruh{' '}
                     <strong className="tabular-nums">{oldestPendingBucket.count} bon</strong> (
                     <strong className="tabular-nums">{formatRp(oldestPendingBucket.totalAmount)}</strong>) pada{' '}
-                    <strong>{formatMonthLabelID(oldestPendingBucket.monthKey)}</strong> selesai diperiksa.
+                    <strong>{formatMonthLabelID(oldestPendingBucket.monthKey)}</strong>
+                    {globalOldestBranchName ? (
+                      <>
+                        {' '}di <strong>{globalOldestBranchName}</strong>
+                      </>
+                    ) : null}{' '}
+                    selesai diperiksa.
                   </>
                 ) : isViewingActivePastMonth && selectedMonth ? (
                   <>
@@ -385,20 +460,33 @@ export default async function ApprovalPage({
                     Bulan sudah berganti ke <strong>{formatMonthLabelID(currentMonthWIB)}</strong>, namun masih terdapat{' '}
                     <strong className="tabular-nums">{pastPendingCount} bon</strong> (
                     <strong className="tabular-nums">{formatRp(pastPendingAmount)}</strong>) dari{' '}
-                    <strong>{pastMonthLabels}</strong> yang belum diverifikasi. Laporan bulan yang lebih baru dikunci sampai bulan lalu selesai diperiksa.
+                    <strong>{pastMonthLabels}</strong>
+                    {globalOldestBranchName ? (
+                      <>
+                        {' '}di <strong>{globalOldestBranchName}</strong>
+                      </>
+                    ) : null}{' '}
+                    yang belum diverifikasi. Laporan bulan yang lebih baru dikunci sampai bulan lalu selesai diperiksa.
                   </>
                 )}
               </p>
             </div>
           </div>
 
-          {selectedMonth !== oldestPendingBucket.monthKey && (
+          {(selectedMonth !== oldestPendingBucket.monthKey || isOldestInDifferentBranch) && (
             <Link
-              href={buildApprovalHref(oldestPendingBucket.monthKey)}
+              href={buildApprovalHref(
+                oldestPendingBucket.monthKey,
+                globalOldestBranchParam ?? branchCtx.branchParam
+              )}
               className="btn-tactile px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 self-start md:self-center whitespace-nowrap"
             >
               <span>
-                Periksa {formatMonthLabelID(oldestPendingBucket.monthKey, true)} ({oldestPendingBucket.count} Bon)
+                Periksa {formatMonthLabelID(oldestPendingBucket.monthKey, true)}
+                {isOldestInDifferentBranch && globalOldestBranchName
+                  ? ` · ${globalOldestBranchName}`
+                  : ''}{' '}
+                ({oldestPendingBucket.count} Bon)
               </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -508,6 +596,9 @@ export default async function ApprovalPage({
         selectedMonth={selectedMonth}
         currentMonthWIB={currentMonthWIB}
         activeUnlockedMonth={activeUnlockedMonth}
+        unlockedBranchParam={globalOldestBranchParam}
+        unlockedBranchName={globalOldestBranchName}
+        unlockedGlobalCount={globalOldestCount}
         monthBuckets={monthBuckets}
         totalPendingAll={totalPendingAll}
         branchParam={branchCtx.branchParam}
