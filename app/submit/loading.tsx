@@ -10,8 +10,8 @@ export default function SubmitLoading() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <div className="luxury-skeleton h-9 w-9 rounded-xl" />
           <div className="luxury-skeleton h-8 w-16 rounded-lg" />
-          <div className="luxury-skeleton h-8 w-20 rounded-lg" />
         </div>
       </header>
 
@@ -27,8 +27,9 @@ export default function SubmitLoading() {
             </div>
           </div>
 
-          {/* Desktop 3-Tab Bar Skeleton */}
-          <div className="hidden sm:grid grid-cols-3 gap-1.5 bg-segmented p-1 rounded-xl border border-line">
+          {/* Desktop 4-Tab Bar Skeleton */}
+          <div className="hidden sm:grid grid-cols-4 gap-1.5 bg-segmented p-1 rounded-xl border border-line">
+            <div className="luxury-skeleton h-10 rounded-lg" />
             <div className="luxury-skeleton h-10 rounded-lg" />
             <div className="luxury-skeleton h-10 rounded-lg" />
             <div className="luxury-skeleton h-10 rounded-lg" />
@@ -51,9 +52,10 @@ export default function SubmitLoading() {
         </div>
       </main>
 
-      {/* Mobile Native Bottom Tab Bar Skeleton */}
-      <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line px-3 pt-1.5 pb-safe">
-        <div className="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+      {/* Mobile Native 4-Tab Bottom Bar Skeleton */}
+      <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line px-2 pt-1.5 pb-safe">
+        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
+          <div className="luxury-skeleton h-12 rounded-xl" />
           <div className="luxury-skeleton h-12 rounded-xl" />
           <div className="luxury-skeleton h-12 rounded-xl" />
           <div className="luxury-skeleton h-12 rounded-xl" />

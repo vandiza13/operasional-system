@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma';
 import { getVerifiedSession } from '@/lib/session';
 import { getSystemBranchConfig } from '@/lib/branch';
 import { getCurrentMonthWIB, getTodayDateWIB } from '@/lib/date-wib';
-import { getTechnicianStats } from '@/app/actions/stats';
+import { getTechnicianStats, getTechnicianPayouts, getTechnicianActivity } from '@/app/actions/stats';
 import SubmitClient from './SubmitClient';
 
 export const dynamic = 'force-dynamic';
@@ -20,12 +20,13 @@ export default async function SubmitPage() {
   const initialMonth = getCurrentMonthWIB();
   const initialTodayDate = getTodayDateWIB();
 
-  const [user, categories, branchConfig, stats] = await Promise.all([
+  const [user, categories, branchConfig, stats, payouts, activities] = await Promise.all([
     prisma.user.findUnique({
       where: { id: session.userId },
       select: {
         id: true,
         name: true,
+        email: true,
         nik: true,
         position: true,
         phone: true,
@@ -38,6 +39,8 @@ export default async function SubmitPage() {
     }),
     getSystemBranchConfig(),
     getTechnicianStats(initialMonth),
+    getTechnicianPayouts(initialMonth),
+    getTechnicianActivity(),
   ]);
 
   if (!user) {
@@ -49,6 +52,7 @@ export default async function SubmitPage() {
       initialProfile={{
         id: user.id,
         name: user.name,
+        email: user.email,
         nik: user.nik,
         position: user.position,
         phone: user.phone,
@@ -56,7 +60,9 @@ export default async function SubmitPage() {
       initialCategories={categories}
       initialMultiBranchEnabled={branchConfig.multiBranchEnabled}
       initialBranches={branchConfig.activeBranches.map((b) => ({ id: b.id, name: b.name }))}
-      initialStats={stats ?? { pending: 0, approved: 0, paid: 0, queuePosition: 0 }}
+      initialStats={stats ?? { pending: 0, approved: 0, paid: 0, rejectedCount: 0, queuePosition: 0 }}
+      initialPayouts={payouts ?? []}
+      initialActivities={activities ?? []}
       initialMonth={initialMonth}
       initialTodayDate={initialTodayDate}
     />

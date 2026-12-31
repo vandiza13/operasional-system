@@ -2,10 +2,19 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { submitReimbursement, getClaimForEdit, updateReimbursement, getClaimDetail } from '@/app/actions/reimbursement';
-import { getTechnicianStats, getTechnicianClaims, ClaimHistory } from '@/app/actions/stats';
-import LogoutButton from '@/app/components/LogoutButton';
+import {
+  getTechnicianStats,
+  getTechnicianClaims,
+  getTechnicianPayouts,
+  getTechnicianActivity,
+  type ClaimHistory,
+  type PayoutSlip,
+  type TechnicianActivityItem,
+} from '@/app/actions/stats';
+import { logoutUser } from '@/app/actions/auth';
 import VandizaBrand from '@/app/components/VandizaBrand';
 import ThemeToggle from '@/app/components/ThemeToggle';
+import ConfirmModal from '@/app/components/ConfirmModal';
 import Link from 'next/link';
 import { put } from '@vercel/blob/client';
 import {
@@ -36,6 +45,14 @@ import {
   Car,
   Gauge,
   ChevronRight,
+  Bell,
+  Banknote,
+  Copy,
+  Check,
+  LogOut,
+  Mail,
+  ShieldCheck,
+  Palette,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getTodayDateWIB, formatThousandsID, parseDigitsOnly } from '@/lib/date-wib';
@@ -47,12 +64,20 @@ import { AnimatedCurrency, LUXURY_SPRING } from '@/app/components/MotionPrimitiv
 
 type Category = { id: string; name: string };
 type BranchOption = { id: string; name: string };
-type UserProfile = { id?: string; name: string; nik: string | null; position: string | null; phone: string | null };
+type UserProfile = {
+  id?: string;
+  name: string;
+  email?: string | null;
+  nik: string | null;
+  position: string | null;
+  phone: string | null;
+};
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const DRAFT_STORAGE_KEY = 'ops_claim_draft_v1';
 const LAST_PLATE_STORAGE_KEY = 'ops_last_vehicle_plate_v1';
 const LAST_BRANCH_STORAGE_KEY = 'ops_last_branch_id_v1';
+const SEEN_ACTIVITY_STORAGE_KEY = 'ops_tech_seen_activity_ts_v1';
 
 const HISTORY_STATUS_FILTERS = [
   { key: 'ALL', label: 'Semua' },
@@ -138,7 +163,9 @@ export type SubmitClientProps = {
   initialCategories: Category[];
   initialMultiBranchEnabled: boolean;
   initialBranches: BranchOption[];
-  initialStats: { pending: number; approved: number; paid: number; queuePosition: number };
+  initialStats: { pending: number; approved: number; paid: number; rejectedCount: number; queuePosition: number };
+  initialPayouts: PayoutSlip[];
+  initialActivities: TechnicianActivityItem[];
   initialMonth: string;
   initialTodayDate: string;
 };
@@ -149,16 +176,30 @@ export default function SubmitClient({
   initialMultiBranchEnabled,
   initialBranches,
   initialStats,
+  initialPayouts,
+  initialActivities,
   initialMonth,
   initialTodayDate,
 }: SubmitClientProps) {
   const [loading, setLoading] = useState(false);
   const [submitProgress, setSubmitProgress] = useState(0);
   const [submitStage, setSubmitStage] = useState<'upload' | 'saving' | null>(null);
-  const [activeTab, setActiveTab] = useState<'form' | 'stats' | 'history'>('form');
+  const [activeTab, setActiveTab] = useState<'form' | 'stats' | 'history' | 'account'>('form');
   const [selectedMonth, setSelectedMonth] = useState(initialMonth);
 
   const [stats, setStats] = useState(initialStats);
+  const [payouts, setPayouts] = useState<PayoutSlip[]>(initialPayouts);
+  const [payoutsLoading, setPayoutsLoading] = useState(false);
+  const [selectedPayoutSlip, setSelectedPayoutSlip] = useState<PayoutSlip | null>(null);
+  const [copiedRef, setCopiedRef] = useState<string | null>(null);
+
+  const [activities, setActivities] = useState<TechnicianActivityItem[]>(initialActivities);
+  const [activitySheetOpen, setActivitySheetOpen] = useState(false);
+  const [lastSeenActivityTs, setLastSeenActivityTs] = useState<number | null>(null);
+
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
   const profile = initialProfile;
   const categories = initialCategories;
   const multiBranchEnabled = initialMultiBranchEnabled;
@@ -268,11 +309,33 @@ export default function SubmitClient({
   }, []);
 
   useEffect(() => {
+    try {
+      const rawSeen = localStorage.getItem(SEEN_ACTIVITY_STORAGE_KEY);
+      if (rawSeen) {
+        const parsedTs = Number(rawSeen);
+        if (Number.isFinite(parsedTs)) setLastSeenActivityTs(parsedTs);
+      } else {
+        setLastSeenActivityTs(0);
+      }
+    } catch {
+      setLastSeenActivityTs(0);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!skippedInitialStatsFetch.current && selectedMonth === initialMonth) {
       skippedInitialStatsFetch.current = true;
       return;
     }
-    getTechnicianStats(selectedMonth).then((data) => { if (data) setStats(data); });
+    setPayoutsLoading(true);
+    Promise.all([
+      getTechnicianStats(selectedMonth),
+      getTechnicianPayouts(selectedMonth),
+    ]).then(([statsData, payoutsData]) => {
+      if (statsData) setStats(statsData);
+      if (payoutsData) setPayouts(payoutsData);
+      setPayoutsLoading(false);
+    });
   }, [selectedMonth, initialMonth]);
 
   useEffect(() => {
@@ -529,8 +592,88 @@ export default function SubmitClient({
     }
   };
 
+  const unreadActivityCount = useMemo(() => {
+    if (lastSeenActivityTs === null) return 0;
+    return activities.filter((item) => new Date(item.updatedAt).getTime() > lastSeenActivityTs).length;
+  }, [activities, lastSeenActivityTs]);
+
+  const openActivityCenter = () => {
+    setActivitySheetOpen(true);
+    const nowTs = Date.now();
+    setLastSeenActivityTs(nowTs);
+    try {
+      localStorage.setItem(SEEN_ACTIVITY_STORAGE_KEY, String(nowTs));
+    } catch {}
+    getTechnicianActivity().then((fresh) => {
+      if (fresh) setActivities(fresh);
+    });
+  };
+
+  const handleCopyReference = async (refCode: string) => {
+    try {
+      await navigator.clipboard.writeText(refCode);
+      setCopiedRef(refCode);
+      toast.success('Referensi transfer disalin.');
+      window.setTimeout(() => setCopiedRef((prev) => (prev === refCode ? null : prev)), 2000);
+    } catch {
+      toast.error('Gagal menyalin referensi.');
+    }
+  };
+
+  const handleConfirmLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutUser();
+      window.location.href = '/login';
+    } catch {
+      setLoggingOut(false);
+      toast.error('Gagal keluar dari akun.');
+    }
+  };
+
+  const jumpToRejectedHistory = () => {
+    setHistoryStatus('REJECTED');
+    setActiveTab('history');
+    setActivitySheetOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const formatRp = (angka: number) =>
     new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka);
+
+  const formatDateTimeWIB = (date: Date | string) => {
+    const d = new Date(date);
+    const datePart = d.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    });
+    const timePart = d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    });
+    return `${datePart}, ${timePart} WIB`;
+  };
+
+  const initials = profile.name
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+
+  const mobileTabTitle =
+    activeTab === 'form'
+      ? 'Portal Teknisi'
+      : activeTab === 'stats'
+        ? 'Statistik & Pencairan'
+        : activeTab === 'history'
+          ? 'Riwayat Klaim'
+          : 'Akun Saya';
 
   const [selYear, selMonth] = selectedMonth.split('-');
   const selectedMonthName = MONTHS[parseInt(selMonth, 10) - 1];
@@ -538,58 +681,94 @@ export default function SubmitClient({
   return (
     <div className="min-h-dvh bg-canvas flex flex-col font-sans pb-24 sm:pb-10">
 
-      {/* HEADER SOLID ANTI-GLASS (NATIVE APP BAR + SAFE AREA) */}
+      {/* HEADER SOLID ANTI-GLASS (BERSIH & AMAN — KELUAR DIPINDAH KE TAB AKUN) */}
       <header className="pt-safe bg-surface sticky top-0 z-20 border-b border-line px-4 sm:px-6 py-3 flex justify-between items-center">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 bg-ink rounded-xl flex items-center justify-center shrink-0">
             <FileText className="w-4 h-4 text-canvas" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-base font-bold text-ink tracking-tight leading-none">OpsClaim</h1>
-            <p className="text-[11px] font-medium text-muted mt-0.5">Portal Teknisi</p>
+            <p className="text-[11px] font-medium text-muted mt-0.5 truncate">{mobileTabTitle}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <Link
-            href="/profile"
-            className="hidden sm:flex btn-tactile items-center justify-center p-2 bg-surface hover:bg-muted-surface text-body hover:text-ink rounded-lg transition-colors border border-line"
-            title="Profil Saya"
+        <div className="flex items-center gap-2 shrink-0">
+          {/* PUSAT AKTIVITAS & NOTIFIKASI */}
+          <button
+            type="button"
+            onClick={openActivityCenter}
+            aria-label="Pusat Aktivitas dan Notifikasi"
+            className="relative btn-tactile w-9 h-9 rounded-xl sm:rounded-lg bg-surface hover:bg-muted-surface text-body hover:text-ink border border-line flex items-center justify-center transition-colors"
           >
-            <User className="w-4 h-4" />
-          </Link>
-          <LogoutButton />
+            <Bell className="w-4 h-4" />
+            {(unreadActivityCount > 0 || stats.rejectedCount > 0) && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums border-2 border-surface">
+                {unreadActivityCount > 0 ? Math.min(9, unreadActivityCount) : stats.rejectedCount}
+              </span>
+            )}
+          </button>
+          <ThemeToggle />
         </div>
       </header>
 
       <main className="flex-1 px-4 sm:px-6 py-4 sm:py-7 flex justify-center w-full">
         <div className="w-full max-w-lg space-y-4 sm:space-y-5">
 
-          {/* KARTU PROFIL TEKNISI (TAPPABLE KE /profile SEPERTI APLIKASI NATIVE) */}
-          <Link
-            href="/profile"
-            className="card-luxury bg-surface rounded-2xl sm:rounded-xl p-4 sm:p-5 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex items-center gap-3.5 group"
-          >
-            <div className="w-12 h-12 bg-muted-surface rounded-xl sm:rounded-lg flex items-center justify-center border border-line shrink-0">
-              <Wrench className="w-5 h-5 text-body" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h2 className="text-base font-bold text-ink truncate">{profile.name}</h2>
-              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 truncate">{profile.position || 'Teknisi Lapangan'}</p>
-              <div className="flex items-center gap-3 mt-1 text-xs font-medium text-muted tabular-nums">
-                <span className="flex items-center gap-1"><IdCard className="w-3.5 h-3.5 text-muted" /> {profile.nik || '-'}</span>
-                <span className="flex items-center gap-1"><Smartphone className="w-3.5 h-3.5 text-muted" /> {profile.phone || '-'}</span>
+          {/* KARTU PROFIL RINGKAS (TAMPIL DI KLAIM/STATISTIK/RIWAYAT, KETUK KE TAB AKUN) */}
+          {activeTab !== 'account' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('account')}
+              className="w-full text-left card-luxury bg-surface rounded-2xl sm:rounded-xl p-4 sm:p-5 border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] flex items-center gap-3.5 group"
+            >
+              <div className="w-12 h-12 bg-muted-surface rounded-xl sm:rounded-lg flex items-center justify-center border border-line shrink-0">
+                <Wrench className="w-5 h-5 text-body" />
               </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0" />
-          </Link>
+              <div className="flex-1 min-w-0">
+                <h2 className="text-base font-bold text-ink truncate">{profile.name}</h2>
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 truncate">{profile.position || 'Teknisi Lapangan'}</p>
+                <div className="flex items-center gap-3 mt-1 text-xs font-medium text-muted tabular-nums">
+                  <span className="flex items-center gap-1"><IdCard className="w-3.5 h-3.5 text-muted" /> {profile.nik || '-'}</span>
+                  <span className="flex items-center gap-1"><Smartphone className="w-3.5 h-3.5 text-muted" /> {profile.phone || '-'}</span>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0" />
+            </button>
+          )}
 
-          {/* TAB NAVIGASI DESKTOP/TABLET (MOBILE PAKAI FIXED BOTTOM TAB BAR DI AREA JEMPOL) */}
-          <div className="hidden sm:grid grid-cols-3 bg-segmented p-1 rounded-xl border border-line">
+          {/* BANNER PERINGATAN CEPAT JIKA ADA BON DITOLAK */}
+          {stats.rejectedCount > 0 && activeTab !== 'history' && activeTab !== 'account' && (
+            <div className="luxury-panel-in bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70 rounded-2xl sm:rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-900/60 border border-rose-200 dark:border-rose-800 flex items-center justify-center text-rose-700 dark:text-rose-300 shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-rose-900 dark:text-rose-100 truncate">
+                    {stats.rejectedCount} Bon Ditolak di {selectedMonthName}
+                  </p>
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300 truncate">
+                    Cek alasan penolakan &amp; ajukan ulang.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={jumpToRejectedHistory}
+                className="btn-tactile px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shrink-0"
+              >
+                Periksa
+              </button>
+            </div>
+          )}
+
+          {/* TAB NAVIGASI DESKTOP/TABLET (4 TAB SEIMBANG) */}
+          <div className="hidden sm:grid grid-cols-4 bg-segmented p-1 rounded-xl border border-line">
             {[
               { key: 'form', label: 'Klaim', icon: <FileText className="w-4 h-4" /> },
               { key: 'stats', label: 'Statistik', icon: <BarChart2 className="w-4 h-4" /> },
-              { key: 'history', label: 'Riwayat', icon: <List className="w-4 h-4" /> },
+              { key: 'history', label: 'Riwayat', icon: <List className="w-4 h-4" />, badge: stats.rejectedCount },
+              { key: 'account', label: 'Akun', icon: <User className="w-4 h-4" /> },
             ].map((tab) => {
               const isActive = activeTab === tab.key;
               return (
@@ -610,7 +789,13 @@ export default function SubmitClient({
                     />
                   )}
                   <span className="relative z-10 flex items-center gap-1.5">
-                    {tab.icon} {tab.label}
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                    {tab.badge && tab.badge > 0 ? (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                        {tab.badge}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               );
@@ -1042,6 +1227,96 @@ export default function SubmitClient({
                   <p className="text-lg font-bold text-ink mt-2 tabular-nums"><AnimatedCurrency value={stats.paid} /></p>
                 </div>
               </div>
+
+              {/* SLIP / RIWAYAT PENCAIRAN (PAYOUT BATCH PER TRANSFER) */}
+              <div className="pt-2 space-y-3">
+                <div className="flex items-center justify-between px-0.5">
+                  <div>
+                    <h4 className="text-sm font-bold text-ink flex items-center gap-2">
+                      <Banknote className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                      Slip Pencairan Dana
+                    </h4>
+                    <p className="text-[11px] text-muted mt-0.5">
+                      Cocokkan total transfer masuk ke rekening dengan rincian bon.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-muted bg-surface border border-line px-2.5 py-1 rounded-md tabular-nums shrink-0">
+                    {payouts.length} Transfer
+                  </span>
+                </div>
+
+                {payoutsLoading ? (
+                  <div className="space-y-2.5">
+                    {[0, 1].map((i) => (
+                      <div key={i} className="bg-surface rounded-2xl sm:rounded-xl border border-line p-4 space-y-2.5">
+                        <div className="flex justify-between">
+                          <div className="luxury-skeleton h-5 w-24 rounded-md" />
+                          <div className="luxury-skeleton h-4 w-28 rounded" />
+                        </div>
+                        <div className="flex justify-between items-end">
+                          <div className="luxury-skeleton h-6 w-32 rounded" />
+                          <div className="luxury-skeleton h-4 w-20 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : payouts.length === 0 ? (
+                  <div className="bg-surface border border-dashed border-line-strong rounded-2xl sm:rounded-xl p-7 text-center">
+                    <Banknote className="w-8 h-8 mx-auto text-faint mb-2" />
+                    <p className="text-sm font-bold text-ink">Belum Ada Pencairan</p>
+                    <p className="text-xs text-muted mt-1">
+                      Slip transfer untuk periode {selectedMonthName} {selYear} akan muncul di sini setelah dana dicairkan Admin.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {payouts.map((slip) => (
+                      <button
+                        key={slip.id}
+                        type="button"
+                        onClick={() => setSelectedPayoutSlip(slip)}
+                        className="w-full text-left card-luxury bg-surface rounded-2xl sm:rounded-xl border border-line overflow-hidden shadow-[0_1px_2px_rgba(20,20,19,0.04)] group"
+                      >
+                        <div className="px-4 py-2.5 bg-subtle border-b border-line flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 text-[10px] font-semibold px-2 py-0.5 rounded-md inline-flex items-center gap-1 shrink-0">
+                              <CheckCircle2 className="w-3 h-3" /> Dana Cair
+                            </span>
+                            {slip.branchName && (
+                              <span className="bg-surface text-body border border-line text-[10px] font-semibold px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate">
+                                <Building2 className="w-2.5 h-2.5 shrink-0" /> {slip.branchName}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-medium text-muted tabular-nums shrink-0">
+                            {formatDateTimeWIB(slip.createdAt)}
+                          </span>
+                        </div>
+
+                        <div className="p-4 flex items-center justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 tabular-nums leading-none">
+                              {formatRp(slip.totalAmount)}
+                            </p>
+                            <p className="text-xs text-muted tabular-nums">
+                              {slip.expenseCount} Bon digabung · Oleh {slip.paidByName}
+                            </p>
+                            {slip.paymentReference && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-muted-surface border border-line text-[11px] font-mono font-semibold text-ink">
+                                Ref: {slip.paymentReference}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 text-xs font-semibold text-muted group-hover:text-ink shrink-0">
+                            <span className="hidden sm:inline">Slip</span>
+                            <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1241,22 +1516,146 @@ export default function SubmitClient({
             </div>
           )}
 
+          {/* TAB 4: AKUN & PENGATURAN (NATIVE MOBILE PROFILE TAB) */}
+          {activeTab === 'account' && (
+            <div className="luxury-panel-in space-y-4">
+              {/* HERO IDENTITAS AKUN */}
+              <div className="bg-surface rounded-2xl sm:rounded-xl border border-line p-5 shadow-[0_1px_2px_rgba(20,20,19,0.04)] space-y-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-14 h-14 rounded-2xl bg-ink text-canvas flex items-center justify-center text-base font-bold shrink-0 shadow-[0_6px_16px_rgba(20,20,19,0.14)]">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-ink tracking-tight truncate leading-tight">
+                      {profile.name}
+                    </h3>
+                    <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
+                      {profile.position || 'Teknisi Lapangan'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-line text-xs">
+                  <div className="bg-subtle border border-line rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
+                    <Mail className="w-4 h-4 text-muted shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Email</p>
+                      <p className="font-semibold text-ink truncate">{profile.email || '-'}</p>
+                    </div>
+                  </div>
+                  <div className="bg-subtle border border-line rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
+                    <IdCard className="w-4 h-4 text-muted shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">NIK &amp; WhatsApp</p>
+                      <p className="font-semibold text-ink tabular-nums truncate">
+                        {profile.nik || '-'} · {profile.phone || '-'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* MENU PENGATURAN NATIVE LIST */}
+              <div className="bg-surface rounded-2xl sm:rounded-xl border border-line shadow-[0_1px_2px_rgba(20,20,19,0.04)] divide-y divide-line overflow-hidden">
+                <Link
+                  href="/profile"
+                  className="btn-tactile px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0">
+                      <User className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink leading-tight">Edit Profil &amp; Data Diri</p>
+                      <p className="text-xs text-muted mt-0.5 truncate">Perbarui nama, email, NIK, jabatan &amp; WA</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0" />
+                </Link>
+
+                <Link
+                  href="/profile"
+                  className="btn-tactile px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center text-amber-700 dark:text-amber-400 shrink-0">
+                      <ShieldCheck className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink leading-tight">Keamanan &amp; Password</p>
+                      <p className="text-xs text-muted mt-0.5 truncate">Ubah kata sandi akun operasional Anda</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0" />
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={openActivityCenter}
+                  className="w-full text-left btn-tactile px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/70 flex items-center justify-center text-blue-700 dark:text-blue-400 shrink-0">
+                      <Bell className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink leading-tight">Pusat Aktivitas &amp; Notifikasi</p>
+                      <p className="text-xs text-muted mt-0.5 truncate">Pantau status bon disetujui, cair, atau ditolak</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {unreadActivityCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums">
+                        {unreadActivityCount} Baru
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-faint group-hover:text-ink group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                </button>
+
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-muted-surface border border-line flex items-center justify-center text-ink shrink-0">
+                      <Palette className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink leading-tight">Tema Tampilan</p>
+                      <p className="text-xs text-muted mt-0.5">Mode Terang atau Gelap</p>
+                    </div>
+                  </div>
+                  <ThemeToggle showLabels />
+                </div>
+              </div>
+
+              {/* TOMBOL KELUAR AMAN (DENGAN KONFIRMASI) */}
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(true)}
+                className="btn-tactile w-full h-[50px] sm:h-auto sm:py-3 px-4 rounded-2xl sm:rounded-xl bg-surface hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Keluar dari Akun</span>
+              </button>
+            </div>
+          )}
+
           <div className="pt-4">
             <VandizaBrand />
           </div>
         </div>
       </main>
 
-      {/* MOBILE NATIVE BOTTOM TAB BAR (THUMB-ZONE NAVIGATION) */}
+      {/* MOBILE NATIVE 4-TAB BOTTOM TAB BAR (THUMB-ZONE NAVIGATION) */}
       <nav
         aria-label="Navigasi Portal Teknisi"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line px-3 pt-1.5 pb-safe shadow-[0_-6px_22px_rgba(20,20,19,0.06)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line px-2 pt-1.5 pb-safe shadow-[0_-6px_22px_rgba(20,20,19,0.06)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
       >
-        <div className="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
           {[
             { key: 'form', label: 'Klaim', icon: <FileText className="w-5 h-5" /> },
             { key: 'stats', label: 'Statistik', icon: <BarChart2 className="w-5 h-5" /> },
-            { key: 'history', label: 'Riwayat', icon: <List className="w-5 h-5" /> },
+            { key: 'history', label: 'Riwayat', icon: <List className="w-5 h-5" />, badge: stats.rejectedCount },
+            { key: 'account', label: 'Akun', icon: <User className="w-5 h-5" /> },
           ].map((tab) => {
             const isActive = activeTab === tab.key;
             return (
@@ -1267,7 +1666,7 @@ export default function SubmitClient({
                   setActiveTab(tab.key as any);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative btn-tactile flex flex-col items-center justify-center py-2 px-2 rounded-xl transition-colors ${
+                className={`relative btn-tactile flex flex-col items-center justify-center py-2 px-1 rounded-xl transition-colors ${
                   isActive ? 'text-ink' : 'text-muted hover:text-ink'
                 }`}
               >
@@ -1281,6 +1680,11 @@ export default function SubmitClient({
                 )}
                 <span className="relative z-10 flex items-center justify-center mb-1">
                   {tab.icon}
+                  {tab.badge && tab.badge > 0 ? (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums border border-surface">
+                      {tab.badge}
+                    </span>
+                  ) : null}
                 </span>
                 <span className={`relative z-10 text-[11px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
                   {tab.label}
@@ -1290,6 +1694,280 @@ export default function SubmitClient({
           })}
         </div>
       </nav>
+
+      {/* BOTTOM SHEET: SLIP RINCIAN PENCAIRAN (PAYOUT BATCH) */}
+      {selectedPayoutSlip && (
+        <ModalPortal onClose={() => setSelectedPayoutSlip(null)}>
+          <div
+            onClick={() => setSelectedPayoutSlip(null)}
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-lg shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-2xl overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col"
+            >
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+                    <Banknote className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-ink leading-tight">Slip Pencairan Dana</h3>
+                    <p className="text-xs text-muted mt-0.5 tabular-nums">
+                      {formatDateTimeWIB(selectedPayoutSlip.createdAt)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayoutSlip(null)}
+                  className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-muted-surface transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-4">
+                {/* Total Transfer Banner */}
+                <div className="bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl p-4 text-center space-y-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Total Dana Ditransfer
+                  </p>
+                  <p className="text-3xl font-bold text-emerald-800 dark:text-emerald-200 tabular-nums tracking-tight">
+                    {formatRp(selectedPayoutSlip.totalAmount)}
+                  </p>
+                  <p className="text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
+                    Gabungan {selectedPayoutSlip.expenseCount} bon disetujui
+                  </p>
+                </div>
+
+                {/* Metadata Transfer */}
+                <div className="bg-subtle border border-line rounded-xl p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">Diproses Oleh</span>
+                    <span className="font-semibold text-ink">{selectedPayoutSlip.paidByName}</span>
+                  </div>
+                  {selectedPayoutSlip.branchName && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted">Branch</span>
+                      <span className="font-semibold text-ink">{selectedPayoutSlip.branchName}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
+                    <span className="text-muted">Referensi Transfer</span>
+                    {selectedPayoutSlip.paymentReference ? (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyReference(selectedPayoutSlip.paymentReference!)}
+                        className="btn-tactile inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-line-strong font-mono font-semibold text-ink text-[11px]"
+                      >
+                        <span>{selectedPayoutSlip.paymentReference}</span>
+                        {copiedRef === selectedPayoutSlip.paymentReference ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-muted" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="text-muted italic">Tidak dicatat</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Daftar Rincian Bon dalam Batch */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    Rincian Bon dalam Transfer Ini
+                  </p>
+                  <div className="bg-surface border border-line rounded-xl divide-y divide-line overflow-hidden">
+                    {selectedPayoutSlip.items.map((item) => (
+                      <div key={item.id} className="p-3.5 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-ink">{item.categoryName}</span>
+                            <span className="text-[11px] text-muted tabular-nums">
+                              {new Date(item.expenseDate).toLocaleDateString('id-ID', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted mt-0.5 line-clamp-2">{item.description}</p>
+                        </div>
+                        <span className="text-xs font-bold text-ink tabular-nums whitespace-nowrap">
+                          {formatRp(item.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayoutSlip(null)}
+                  className="btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 text-sm font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-xl sm:rounded-lg transition-colors"
+                >
+                  Tutup Slip
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* BOTTOM SHEET: PUSAT AKTIVITAS & NOTIFIKASI */}
+      {activitySheetOpen && (
+        <ModalPortal onClose={() => setActivitySheetOpen(false)}>
+          <div
+            onClick={() => setActivitySheetOpen(false)}
+            className="luxury-backdrop-in fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/50"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="luxury-sheet-in bg-surface border-t sm:border border-line rounded-t-[28px] sm:rounded-2xl w-full max-w-lg shadow-[0_-12px_36px_rgba(20,20,19,0.18)] sm:shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col"
+            >
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
+              </div>
+
+              <div className="px-5 sm:px-6 pt-3 pb-4 sm:py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-muted-surface border border-line flex items-center justify-center text-ink">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-ink leading-tight">Aktivitas &amp; Notifikasi</h3>
+                    <p className="text-xs text-muted mt-0.5">Pembaruan status klaim terbaru Anda</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivitySheetOpen(false)}
+                  className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-muted-surface transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-2.5">
+                {activities.length === 0 ? (
+                  <div className="py-12 text-center">
+                    <Bell className="w-9 h-9 mx-auto text-faint mb-2.5" />
+                    <p className="text-sm font-bold text-ink">Belum Ada Pembaruan</p>
+                    <p className="text-xs text-muted mt-1">
+                      Notifikasi akan muncul saat bon Anda disetujui, dicairkan, atau ditolak Admin.
+                    </p>
+                  </div>
+                ) : (
+                  activities.map((act) => {
+                    const isRejected = act.status === 'REJECTED';
+                    const isPaid = act.status === 'PAID';
+                    return (
+                      <button
+                        key={act.id}
+                        type="button"
+                        onClick={() => {
+                          if (isRejected) {
+                            jumpToRejectedHistory();
+                          } else {
+                            setActivitySheetOpen(false);
+                            setSelectedClaimId(act.id);
+                          }
+                        }}
+                        className={`w-full text-left btn-tactile p-3.5 rounded-2xl border transition-colors flex items-start gap-3 ${
+                          isRejected
+                            ? 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70'
+                            : 'bg-subtle border-line hover:bg-muted-surface'
+                        }`}
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${
+                            isRejected
+                              ? 'bg-rose-100 dark:bg-rose-900/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                              : isPaid
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800/70 text-blue-700 dark:text-blue-400'
+                          }`}
+                        >
+                          {isRejected ? (
+                            <XCircle className="w-4 h-4" />
+                          ) : isPaid ? (
+                            <Banknote className="w-4 h-4" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-ink truncate">
+                              {isRejected ? 'Bon Ditolak' : isPaid ? 'Dana Sudah Cair' : 'Bon Disetujui'} · {act.categoryName}
+                            </p>
+                            <span className="text-xs font-bold text-ink tabular-nums shrink-0">
+                              {formatRp(act.amount)}
+                            </span>
+                          </div>
+                          {isRejected && act.rejectionReason ? (
+                            <p className="text-xs text-rose-800 dark:text-rose-200 mt-1 line-clamp-2">
+                              Alasan: {act.rejectionReason}
+                            </p>
+                          ) : isPaid && act.paymentReference ? (
+                            <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-1 font-mono">
+                              Ref: {act.paymentReference}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-muted mt-1">
+                              {isPaid ? 'Dana klaim Anda telah ditransfer.' : 'Masuk antrean pencairan Admin.'}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-muted mt-1.5 tabular-nums">
+                            {formatDateTimeWIB(act.updatedAt)}
+                            {act.branchName ? ` · ${act.branchName}` : ''}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="px-5 sm:px-6 pt-3.5 pb-safe-lg sm:py-4 border-t border-line bg-subtle shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActivitySheetOpen(false)}
+                  className="btn-tactile w-full h-12 sm:h-auto sm:py-2.5 px-4 text-sm font-semibold text-ink bg-surface hover:bg-muted-surface border border-line-strong rounded-xl sm:rounded-lg transition-colors"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* KONFIRMASI KELUAR AKUN (AMAN DARI SALAH KETUK DI LAPANGAN) */}
+      <ConfirmModal
+        open={logoutConfirmOpen}
+        title="Keluar dari OpsClaim?"
+        subtitle={profile.name}
+        variant="danger"
+        confirmText="Ya, Keluar"
+        cancelText="Batal"
+        loading={loggingOut}
+        description={
+          <p>
+            Pastikan laporan yang sedang Anda kerjakan sudah terkirim sebelum keluar dari akun.
+          </p>
+        }
+        onConfirm={handleConfirmLogout}
+        onClose={() => setLogoutConfirmOpen(false)}
+      />
 
       {previewLightbox && (
         <ImageLightbox
